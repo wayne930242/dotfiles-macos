@@ -124,7 +124,7 @@ brew services start borders
 | `alt-z` | Z | Obsidian (筆記) |
 | `alt-x` | X | Xcode（含 Simulator 與 Android Studio） |
 
-有外接螢幕時，工作區 1–3 放在副螢幕；字母工作區固定在主螢幕。
+有外接螢幕時，工作區 1–3 放在副螢幕；字母工作區放在主螢幕。`alt-shift-tab` 讓兩個螢幕顯示的工作區互換，焦點留在原本的螢幕上，所以會換成對面那個工作區。service mode 的 `m` 會恢復預設配置，AeroSpace 啟動時也會自動恢復。重新接上外接螢幕後，如果 1–3 沒有回到外接螢幕，按一下 `m`。這兩件事都由 `bin/aerospace-monitors` 處理；工作區沒有強制綁定螢幕，因為 AeroSpace 不允許移動強制綁定的工作區。
 `alt-enter` 開啟 Ghostty，`alt-shift-;` 進入 service mode（按 `esc` 重新載入設定）。
 
 | 快捷鍵 | 動作 |

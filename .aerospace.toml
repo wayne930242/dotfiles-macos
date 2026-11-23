@@ -3,8 +3,9 @@
 
 config-version = 2
 
-# Override AeroSpace's smart startup layout for the project workspace
-after-startup-command = ['layout --workspace Q --root h_tiles']
+# Override AeroSpace's smart startup layout for the project workspace, then place the
+# workspaces on the monitors (see Workspace-to-monitor placement below)
+after-startup-command = ['layout --workspace Q --root h_tiles', 'exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors reset']
 
 # Start AeroSpace at login
 start-at-login = true
@@ -53,22 +54,12 @@ on-focus-changed = ['exec-and-forget sketchybar --trigger aerospace_workspace_ch
 # P: Planner (SessionFlow)
 persistent-workspaces = ["1", "2", "3", "C", "G", "S", "Q", "D", "A", "Z", "X", "P"]
 
-# Workspace-to-monitor assignment
-# Built-in (main): all letter workspaces
-# Extended (secondary): 1-3 when available, fallback to main
-[workspace-to-monitor-force-assignment]
-1 = ['secondary', 'main']
-2 = ['secondary', 'main']
-3 = ['secondary', 'main']
-C = 'main'
-G = 'main'
-S = 'main'
-Q = 'main'
-D = 'main'
-A = 'main'
-Z = 'main'
-X = 'main'
-P = 'main'
+# Workspace-to-monitor placement
+# Built-in (main): all letter workspaces; extended (secondary): 1-3 when connected.
+# No workspace-to-monitor-force-assignment: AeroSpace refuses to move a force-assigned
+# workspace, and alt-shift-tab swaps the two monitors' workspaces. bin/aerospace-monitors
+# reset restores this placement at startup and on service-mode m (press it after
+# plugging the external monitor back in if 1-3 did not return to it).
 
 [key-mapping]
     preset = 'qwerty'
@@ -261,7 +252,7 @@ run = 'move-node-to-workspace P'
 
     # Workspace navigation
     alt-tab = 'workspace-back-and-forth'
-    alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
+    alt-shift-tab = 'exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors swap'  # Swap the two monitors' workspaces
 
     # Enter service mode
     alt-shift-semicolon = 'mode service'
@@ -273,6 +264,7 @@ run = 'move-node-to-workspace P'
 [mode.service.binding]
     esc = ['reload-config', 'mode main']
     r = ['flatten-workspace-tree', 'mode main']  # Reset layout
+    m = ['exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors reset', 'mode main']  # Reset monitor placement
     f = ['layout floating tiling', 'mode main']  # Toggle floating/tiling
     backspace = ['close-all-windows-but-current', 'mode main']
 

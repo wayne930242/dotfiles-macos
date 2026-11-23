@@ -126,7 +126,7 @@ Add to `~/.config/zed/settings.json`:
 | `alt-z` | Z | Obsidian (Notes) |
 | `alt-x` | X | Xcode (plus Simulator and Android Studio) |
 
-Workspaces 1–3 go to the secondary monitor when one is connected; letter workspaces stay on the main monitor.
+Workspaces 1–3 go to the secondary monitor when one is connected; letter workspaces stay on the main monitor. `alt-shift-tab` swaps the workspaces the two monitors show, and focus stays on the same monitor, so it now shows the other side's workspace. Service mode `m` restores the default placement; AeroSpace also restores it at startup. After you plug the external monitor back in, press `m` if 1–3 did not move back to it. `bin/aerospace-monitors` does both; no workspace is force-assigned to a monitor, because AeroSpace refuses to move one that is.
 `alt-enter` opens Ghostty, and `alt-shift-;` enters service mode (`esc` reloads the config).
 
 | Key | Action |

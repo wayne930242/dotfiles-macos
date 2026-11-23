@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Places AeroSpace workspaces on the two monitors.
+#   swap   exchange the workspaces shown on the two monitors; focus stays on the same
+#          monitor, which now shows the other side's workspace (alt-shift-tab)
+#   reset  number workspaces to the secondary monitor, letter workspaces to the main one,
+#          keeping the shown and focused workspaces (startup, service m)
+# With one monitor both do nothing: every workspace is already on it.
+# Workspaces have no workspace-to-monitor-force-assignment, because AeroSpace refuses to
+# move a force-assigned workspace; this script is what keeps the default placement.
+set -euo pipefail
+
+[[ "$(aerospace list-monitors --count)" -eq 2 ]] || exit 0
+
+case "${1:-}" in
+swap)
+    focused_ws="" focused_mon="" other_ws="" other_mon=""
+    while IFS='|' read -r ws mon is_focused; do
+        if [[ "$is_focused" == true ]]; then
+            focused_ws="$ws" focused_mon="$mon"
+        else
+            other_ws="$ws" other_mon="$mon"
+        fi
+    done < <(aerospace list-workspaces --monitor all --visible --format '%{workspace}|%{monitor-id}|%{workspace-is-focused}')
+    [[ -n "$focused_ws" && -n "$other_ws" ]] || exit 0
+
+    aerospace move-workspace-to-monitor --workspace "$other_ws" "$focused_mon"
+    aerospace move-workspace-to-monitor --workspace "$focused_ws" "$other_mon"
+    aerospace workspace "$focused_ws"
+    aerospace workspace "$other_ws"
+    ;;
+reset)
+    focused_ws="$(aerospace list-workspaces --focused)"
+    shown=()
+    while read -r ws; do
+        [[ "$ws" == "$focused_ws" ]] || shown+=("$ws")
+    done < <(aerospace list-workspaces --monitor all --visible)
+
+    main_mon="" secondary_mon=""
+    while IFS='|' read -r mon is_main; do
+        if [[ "$is_main" == true ]]; then main_mon="$mon"; else secondary_mon="$mon"; fi
+    done < <(aerospace list-monitors --format '%{monitor-id}|%{monitor-is-main}')
+
+    while IFS='|' read -r ws mon; do
+        if [[ "$ws" =~ ^[0-9]+$ ]]; then target="$secondary_mon"; else target="$main_mon"; fi
+        [[ "$mon" == "$target" ]] || aerospace move-workspace-to-monitor --workspace "$ws" "$target"
+    done < <(aerospace list-workspaces --all --format '%{workspace}|%{monitor-id}')
+
+    for ws in "${shown[@]}" "$focused_ws"; do
+        aerospace workspace "$ws"
+    done
+    ;;
+*)
+    echo "usage: aerospace-monitors swap|reset" >&2
+    exit 2
+    ;;
+esac

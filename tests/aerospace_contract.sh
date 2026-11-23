@@ -5,17 +5,17 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="$PROJECT_DIR/.aerospace.toml"
 
-expected_startup_layout="after-startup-command = ['layout --workspace Q --root h_tiles']"
+expected_startup_layout="after-startup-command = ['layout --workspace Q --root h_tiles', 'exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors reset']"
 
 if ! grep -Fqx "$expected_startup_layout" "$CONFIG_FILE"; then
-    echo "FAIL: Q workspace is not forced to h_tiles after AeroSpace startup" >&2
+    echo "FAIL: AeroSpace startup must force Q to h_tiles, then place workspaces on monitors" >&2
     exit 1
 fi
 
 echo "PASS: AeroSpace startup layout contract"
 
 # persistent-workspaces is the single workspace list: every entry needs a focus
-# binding, a move binding, and a monitor assignment, and SketchyBar reads it
+# binding and a move binding, and SketchyBar reads it
 workspaces=$(grep -m1 '^persistent-workspaces' "$CONFIG_FILE" | grep -oE '"[^"]+"' | tr -d '"')
 if [[ -z "$workspaces" ]]; then
     echo "FAIL: persistent-workspaces is missing or empty" >&2
@@ -30,10 +30,6 @@ for ws in $workspaces; do
             exit 1
         fi
     done
-    if ! grep -Eq "^$ws = " "$CONFIG_FILE"; then
-        echo "FAIL: workspace $ws has no workspace-to-monitor-force-assignment" >&2
-        exit 1
-    fi
 done
 
 SPACES_ITEM="$PROJECT_DIR/sketchybar/items/spaces.sh"
@@ -43,6 +39,27 @@ if grep -Eq '^WORKSPACES=\("' "$SPACES_ITEM" || ! grep -Fq 'persistent-workspace
 fi
 
 echo "PASS: AeroSpace workspace list contract"
+
+# Monitor placement: AeroSpace refuses to move a force-assigned workspace, so the
+# swap needs none; bin/aerospace-monitors keeps the default placement instead
+MONITORS_BIN="$PROJECT_DIR/bin/aerospace-monitors"
+if grep -Fq '[workspace-to-monitor-force-assignment]' "$CONFIG_FILE"; then
+    echo "FAIL: workspace-to-monitor-force-assignment blocks the monitor swap" >&2
+    exit 1
+fi
+for line in "alt-shift-tab = 'exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors swap'" \
+    "m = ['exec-and-forget ~/dotfiles-macos/bin/aerospace-monitors reset', 'mode main']"; do
+    if ! grep -Fq "$line" "$CONFIG_FILE"; then
+        echo "FAIL: missing monitor binding: $line" >&2
+        exit 1
+    fi
+done
+if [[ ! -x "$MONITORS_BIN" ]] || ! bash -n "$MONITORS_BIN"; then
+    echo "FAIL: bin/aerospace-monitors is missing, not executable, or not valid bash" >&2
+    exit 1
+fi
+
+echo "PASS: AeroSpace monitor placement contract"
 
 # The mode indicator is driven by on-mode-changed, not per-binding triggers
 if ! grep -Fqx "on-mode-changed = ['exec-and-forget sketchybar --trigger aerospace_mode_change']" "$CONFIG_FILE" \
