@@ -718,11 +718,22 @@ case "apply":
         try JSONEncoder().encode(layout).write(to: dir.appendingPathComponent("layout.json"), options: .atomic)
     } catch { fail("write layout: \(error.localizedDescription)") }
     // A detached display or another Space can still show an older image, so only images a day
-    // old go; the name's stamp says when it was drawn
+    // old go; the name's stamp says when it was drawn. Each screen number's newest drawing stays
+    // whatever its age: a display detached for days still shows it and finds it on return
     let dayAgo = stamp - 86_400
-    for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("screen") && old.hasSuffix(".png") {
-        guard let dash = old.lastIndex(of: "-"), let drawn = Int(old[old.index(after: dash)...].dropLast(4)), drawn < dayAgo else { continue }
-        try? fm.removeItem(at: dir.appendingPathComponent(old))
+    // screen<n>-<stamp>.png, screen<n>-now-<stamp>.png, screen<n>-cursor-<stamp>.png
+    func parts(_ name: String) -> (screen: Int, drawn: Int, isImage: Bool)? {
+        guard name.hasPrefix("screen"), name.hasSuffix(".png") else { return nil }
+        let fields = name.dropFirst(6).dropLast(4).split(separator: "-")
+        guard fields.count >= 2, let screen = Int(fields[0]), let drawn = Int(fields[fields.count - 1]) else { return nil }
+        return (screen, drawn, fields.count == 2)
+    }
+    let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+    var newest: [Int: Int] = [:]
+    for name in names { if let p = parts(name), p.isImage { newest[p.screen] = max(newest[p.screen] ?? 0, p.drawn) } }
+    for name in names {
+        guard let p = parts(name), p.drawn < dayAgo, newest[p.screen] != p.drawn else { continue }
+        try? fm.removeItem(at: dir.appendingPathComponent(name))
     }
 default:
     fail("unknown command \(command)")

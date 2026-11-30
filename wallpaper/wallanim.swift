@@ -4,7 +4,8 @@
 // the desktop icons. Its layers follow ~/Library/Application Support/wallgen/layout.json, which
 // `wallgen apply` writes: the eyes glow, light runs down the painted streams, a scanline sweeps
 // the text column, the cursor blinks, and the live counts from the SketchyBar net feed replace
-// the hour-old ones, with "working" breathing while agents run.
+// the hour-old ones, with "working" breathing while agents run. When a screen has no drawing of
+// its own size there, it runs `wallgen apply` beside it rather than wait for the hourly run.
 //
 // Core Animation runs these in the window server, so this process stays idle between changes.
 // Animations pause while a screen's window is covered, the displays sleep, or the Mac runs on
@@ -288,6 +289,8 @@ final class Animator {
     var pending: [String: DispatchWorkItem] = [:]
     var onBattery = false
     var displaysAsleep = false
+    var redraw: Process?
+    var redrawnFor = ""
 
     func start() {
         let nc = NotificationCenter.default, ws = NSWorkspace.shared.notificationCenter
@@ -327,11 +330,55 @@ final class Animator {
     func rebuild() {
         stages.forEach { $0.close() }
         let layout = (try? Data(contentsOf: layoutURL)).flatMap { try? JSONDecoder().decode(Layout.self, from: $0) }
+        var stale = false
         stages = NSScreen.screens.map { screen in
             let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            return Stage(screen: screen, layout: layout?.screens.first { $0.display == id })
+            let drawn = layout?.screens.first { $0.display == id }
+            if drawn == nil || abs(drawn!.width - Double(screen.frame.width)) > 1 || abs(drawn!.height - Double(screen.frame.height)) > 1 {
+                stale = true
+            }
+            return Stage(screen: screen, layout: drawn)
         }
         applyPause()
+        // wallgen writes its images before layout.json, so a rebuild during its run still reads the
+        // old layout; its last write brings the fresh one. A fresh layout lets a later
+        // arrangement, even a repeat of this one, draw again
+        if redraw?.isRunning == true { return }
+        if stale {
+            redrawSoon()
+        } else {
+            pending["redraw"]?.cancel()
+            redrawnFor = ""
+        }
+    }
+
+    // wallgen draws only the screens attached when it runs, hourly; a display attached or resized
+    // since then shows an image drawn for another screen, so draw again once the screens settle
+    func redrawSoon() {
+        pending["redraw"]?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.redrawNow() }
+        pending["redraw"] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    func redrawNow() {
+        if redraw?.isRunning == true { return }
+        // One run per screen arrangement: if wallgen fails or still misses a screen, wait for the
+        // hourly run rather than draw again on every layout write
+        let arrangement = NSScreen.screens.map { s in
+            let id = (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            return "\(id):\(Int(s.frame.width))x\(Int(s.frame.height))"
+        }.joined(separator: ",")
+        guard !arrangement.isEmpty, arrangement != redrawnFor else { return }
+        guard let wallgen = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+            .appendingPathComponent("wallgen"), FileManager.default.isExecutableFile(atPath: wallgen.path) else { return }
+        redrawnFor = arrangement
+        let p = Process()
+        p.executableURL = wallgen
+        p.arguments = ["apply"]
+        // Rebuilds during the run were skipped; read the layout it left
+        p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.rebuild() } }
+        do { try p.run(); redraw = p } catch { FileHandle.standardError.write(Data("wallanim: run wallgen: \(error)\n".utf8)) }
     }
 
     func powerChanged() {
