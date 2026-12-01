@@ -6,3 +6,8 @@ sketchybar/helpers/bin/
 
 # Built by install.sh from wallpaper/wallgen.swift
 wallpaper/bin/
+# ttt: .ttt project settings
+!/.ttt/
+/.ttt/*
+.env
+# end ttt settings
