@@ -34,7 +34,7 @@ theme = "Catppuccin Mocha"
 # 半透明讓桌布透出來；blur 由 WindowServer 合成，只在畫面變動時重算。
 # 0.6 看得到克蘇魯，blur 25 讓桌布左側資訊只剩模糊色塊、不干擾文字。herdr 的側欄、tab 列與 nvim
 # 會自己畫背景色，預設不透明，cells 設 true 讓整個視窗一致
-background-opacity = 0.6
+background-opacity = 0.85
 background-opacity-cells = true
 
 # herdr 官方建議的宿主設定：滿版、無邊距，因為畫面內容（tab/pane 邊框、
