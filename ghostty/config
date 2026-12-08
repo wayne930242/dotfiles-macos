@@ -35,7 +35,6 @@ theme = "Catppuccin Mocha"
 # 0.6 看得到克蘇魯，blur 25 讓桌布左側資訊只剩模糊色塊、不干擾文字。herdr 的側欄、tab 列與 nvim
 # 會自己畫背景色，預設不透明，cells 設 true 讓整個視窗一致
 background-opacity = 0.6
-background-blur = 25
 background-opacity-cells = true
 
 # herdr 官方建議的宿主設定：滿版、無邊距，因為畫面內容（tab/pane 邊框、
@@ -53,7 +52,7 @@ window-decoration = none
 command = /opt/homebrew/bin/herdr
 
 # Option 鍵當 Alt，讓終端機序列（例如 alt+左右移動游標）正常運作
-macos-option-as-alt = true
+macos-option-as-alt = left
 
 cursor-style = bar
 cursor-style-blink = true

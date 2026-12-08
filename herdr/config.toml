@@ -1,4 +1,8 @@
 onboarding = false
+
+# Space out agent resumes after a server restart so ~30 pi sessions do not start at once.
+[session]
+startup_per_agent_delay_ms = 2500
 [theme]
 name = "catppuccin"
 
