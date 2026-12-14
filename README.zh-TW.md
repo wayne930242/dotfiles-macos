@@ -151,7 +151,6 @@ SketchyBar 每 30 秒用快取更新膠囊和選單上的重置倒數。
 
 點開膠囊可以看帳號清單和 Straw Net：
 
-- **Straw Net**，只在 [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI 伺服器在跑時出現：一次性的 remote 配對 QR code（十分鐘內有效），Tailscale 已連線時一點開就產生，用手機掃描就能開 GUI，remote access 沒開的話會先打開；「Message the head tower…」會跳出輸入框，把你打的字照 GUI 輸入框的方式送給 head tower；以及「Open Straw Net」。
 - **CC Switch · Claude** 列出每個帳號的 7 天用量和重置倒數，資料來自 [ccswitch](https://github.com/wayne930242/cc-account-switcher) 的 `--json`（1.3.0 起支援）。
   點帳號就切換過去，點這一區的最後一列可以在 Herdr 開啟 ccswitch dashboard。
 - **Pi Accounts · Codex** 第一列是 Pi 內建登入（`Pi login`），下面依名稱排列 `openai-codex` 帳號。
@@ -160,6 +159,10 @@ SketchyBar 每 30 秒用快取更新膠囊和選單上的重置倒數。
   查得到 5 小時的用量時，膠囊和選單才會顯示 `5h`。
   SketchyBar 的 `PATH` 要找得到 Bun 和 Pi，Pi 的 npm 目錄裡要有 `@narumitw/pi-accounts`。
   輔助程式用各帳號現有的登入資料向 ChatGPT 查詢用量，登入過期時要回 Pi 重新登入。
+- **Straw Net** 只在 [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI 伺服器執行時出現在最下方。
+  連上 Tailscale 後，點「Show QR code」才會產生一次性配對碼，十分鐘內有效；如果還沒開啟遠端存取，這一步會先開啟。
+  用手機掃碼就能開啟 GUI，關閉選單後配對碼就會隱藏。
+  點「Message the head tower…」可以在輸入框裡寫訊息給 head tower，點「Open Straw Net」則會在 Mac 上開啟 GUI。
 
 選單打開時先顯示快取，再從本機檢查兩份帳號清單有沒有變動。
 喚醒 Mac、重開選單或切換帳號，都不會提前查詢用量。

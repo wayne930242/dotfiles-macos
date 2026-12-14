@@ -38,9 +38,9 @@ type pairing struct {
 
 // remotePair asks the GUI server for a one-time pairing URL and its QR, turning remote access
 // on first when it is off, as the GUI's own button does.
-func remotePair() (pairing, error) {
+func remotePair(nonce string) (pairing, error) {
 	status, body, err := guiPost("api/remote/pair", map[string]any{})
-	if err == nil && status == http.StatusConflict { // remote access is off
+	if err == nil && status == http.StatusConflict && qrCurrent(nonce) { // remote access is off
 		status, body, err = guiPost("api/remote/on", map[string]any{})
 	}
 	if err != nil {
@@ -127,7 +127,18 @@ func QRSide() int {
 	return 0
 }
 
-// The tailnet check may have outlived the opening that started it.
+func showQR(nonce string) error {
+	wanted, err := requestQR(nonce)
+	if !wanted || err != nil {
+		return err
+	}
+	if !tailnetUp() {
+		return publishQR(nonce, nil, errors.New("Tailscale offline"))
+	}
+	return makeQR(nonce)
+}
+
+// Reserve the row before probing Tailscale so double clicks cannot start another request.
 func requestQR(nonce string) (bool, error) {
 	lock, err := lockCache(popupFlag)
 	if err != nil {
@@ -142,6 +153,9 @@ func requestQR(nonce string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if qrProps(c) != nil {
+		return false, nil
+	}
 	if err := os.WriteFile(qrWant, nil, 0o600); err != nil {
 		return false, fmt.Errorf("request qr: %w", err)
 	}
@@ -149,27 +163,39 @@ func requestQR(nonce string) (bool, error) {
 	return true, nil
 }
 
+func qrCurrent(nonce string) bool {
+	_, err := os.Stat(qrWant)
+	return err == nil && readState().Online && popupOpenAs(nonce)
+}
+
 // Pair and encode outside the lock. Publish only into the same open popup,
 // unless the feed already withdrew the request when it went offline.
 func makeQR(nonce string) error {
-	p, err := remotePair()
+	if !qrCurrent(nonce) {
+		return nil
+	}
+	p, err := remotePair(nonce)
 	var buf bytes.Buffer
 	if err == nil {
 		if err := png.Encode(&buf, QRImage(p.Rows)); err != nil {
 			return fmt.Errorf("encode qr: %w", err)
 		}
 	}
+	return publishQR(nonce, buf.Bytes(), err)
+}
+
+func publishQR(nonce string, image []byte, err error) error {
 	lock, lockErr := lockCache(popupFlag)
 	if lockErr != nil {
 		return fmt.Errorf("popup lock: %w", lockErr)
 	}
 	defer lock.Close()
-	if _, statErr := os.Stat(qrWant); statErr != nil || !popupOpenAs(nonce) || !readState().Online {
-		return err
+	if !qrCurrent(nonce) {
+		return nil
 	}
 	if err != nil {
 		_ = os.WriteFile(qrErr, []byte(err.Error()), 0o600)
-	} else if err := os.WriteFile(qrFile, buf.Bytes(), 0o600); err != nil {
+	} else if err := os.WriteFile(qrFile, image, 0o600); err != nil {
 		return fmt.Errorf("write qr: %w", err)
 	}
 	c, cerr := colors()

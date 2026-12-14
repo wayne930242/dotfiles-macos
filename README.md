@@ -153,7 +153,6 @@ Usage turns yellow at 60% and red at 85%.
 
 Click the pill to open the account lists and Straw Net:
 
-- **Straw Net**, while a [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI server runs: a one-time remote pairing QR (valid ten minutes) for opening the GUI on a phone, made as the popup opens while Tailscale is connected, turning remote access on first if it is off; "Message the head tower…", which asks for the text in a dialog and sends it as the GUI's composer does; and "Open Straw Net".
 - **CC Switch · Claude** shows weekly usage and reset times from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later).
   Click an account to switch to it, or open the ccswitch dashboard in Herdr.
 - **Pi Accounts · Codex** lists Pi’s built-in login (`Pi login`) first, then the named `openai-codex` accounts in alphabetical order.
@@ -164,6 +163,11 @@ Click the pill to open the account lists and Straw Net:
   The helper needs Bun, Pi on SketchyBar’s `PATH`, and `@narumitw/pi-accounts` in Pi’s npm directory.
   It checks each account with ChatGPT using its existing login.
   If the login expires, sign in again in Pi.
+- **Straw Net** appears at the bottom when the [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI server is running.
+  With Tailscale connected, click “Show QR code” to turn on remote access if needed and generate a one-time code valid for ten minutes.
+  Scan it on your phone to open the GUI.
+  Closing the popup hides the code.
+  “Message the head tower…” opens a dialog to send a message, and “Open Straw Net” opens the GUI on your Mac.
 
 The popup opens from the cache and checks both account lists locally.
 Waking the Mac, reopening the popup and switching accounts leave the usage timers unchanged.

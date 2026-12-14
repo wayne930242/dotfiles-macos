@@ -5,6 +5,7 @@
 // over SSE (its port and token are in ~/.pi/agent/straw-boss/gui.json), keeps the JankyBorders
 // focus color in step with it, and caches the rows and the head tower's key for the other commands:
 //
+//	qr NONCE          show a pairing code for this popup opening
 //	toggle            open or close the pill's popup (the pill's click_script)
 //	event             redraws from cache every 30 s, closes the popup when the mouse leaves it,
 //	                  and checks usage at most every 15 minutes (hourly after rate limits)
@@ -64,6 +65,8 @@ func run(args []string) error {
 		return feed()
 	case cmd == "toggle":
 		return toggle()
+	case cmd == "qr" && arg != "":
+		return showQR(arg)
 	case cmd == "event":
 		return event(os.Getenv("SENDER"))
 	case cmd == "tell":
@@ -85,7 +88,7 @@ func run(args []string) error {
 		closePopup()
 		return openGUI(arg)
 	}
-	return fmt.Errorf("usage: net feed | toggle | event | tell | caffeine toggle|off|on SECONDS | codex switch ID | claude switch N|dashboard | jump KEY | next | gui [KEY]")
+	return fmt.Errorf("usage: net feed | toggle | qr NONCE | event | tell | caffeine toggle|off|on SECONDS | codex switch ID | claude switch N|dashboard | jump KEY | next | gui [KEY]")
 }
 
 func event(sender string) error {
