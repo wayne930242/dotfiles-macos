@@ -36,35 +36,40 @@ printf '%s\n' "$*" >> "$HOME/bar"
 	}
 }
 
-type pairingReply struct{}
-
-func (pairingReply) RoundTrip(*http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"rows":["1"]}`))}, nil
-}
-
-// At the point SketchyBar would apply a rebuild, try to deliver the QR first.
-// If the rebuild owns the lock, the parent delivers it just after it returns.
-func TestPopupSubmission(t *testing.T) {
-	if flag.Arg(0) != "popup-fixture" || os.Getenv("NET_TEST") == "" {
-		return
-	}
+func popupLocked(t *testing.T) bool {
+	t.Helper()
 	lock, err := os.OpenFile(popupFlag+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	lock.Close()
-	if err == syscall.EWOULDBLOCK {
-		return
-	}
-	if err != nil {
+	if err != nil && err != syscall.EWOULDBLOCK {
 		t.Fatal(err)
+	}
+	return err == syscall.EWOULDBLOCK
+}
+
+type pairingReply struct{ t *testing.T }
+
+func (p pairingReply) RoundTrip(*http.Request) (*http.Response, error) {
+	if popupLocked(p.t) {
+		p.t.Error("pairing request held the popup lock")
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"rows":["1"]}`))}, nil
+}
+
+// At the point SketchyBar would apply a rebuild, try to deliver the QR first.
+// If the rebuild owns the lock, the parent delivers it just after it returns.
+func TestPopupSubmission(t *testing.T) {
+	if flag.Arg(0) != "popup-fixture" || os.Getenv("NET_TEST") == "" || popupLocked(t) {
+		return
 	}
 	if err := os.WriteFile(filepath.Join(home, "unlocked"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if flag.Arg(1) == "--remove" && QRSide() == 0 {
-		http.DefaultTransport = pairingReply{}
+		http.DefaultTransport = pairingReply{t}
 		if err := makeQR("open"); err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +80,7 @@ func TestPopupInterleaving(t *testing.T) {
 	if flag.Arg(0) != "popup-fixture" || os.Getenv("NET_TEST") == "" {
 		return
 	}
-	http.DefaultTransport = pairingReply{}
+	http.DefaultTransport = pairingReply{t}
 	c := map[string]string{}
 	for _, name := range themeVars {
 		c[name] = name
@@ -118,7 +123,10 @@ func TestPopupInterleaving(t *testing.T) {
 	if err := os.WriteFile(popupFlag, []byte("reopened"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := makeQR("open"); err != nil || qrProps(c) != nil || !popupOpenAs("reopened") {
+	if err := os.WriteFile(qrWant, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeQR("open"); err != nil || QRSide() != 0 || !popupOpenAs("reopened") {
 		t.Fatalf("old reply leaked into a new opening: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, "unlocked")); !os.IsNotExist(err) {

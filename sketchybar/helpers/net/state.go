@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -32,6 +33,23 @@ type State struct {
 	Rows   []Row             `json:"rows"`
 	Head   string            `json:"head,omitempty"`
 	Colors map[string]string `json:"colors"`
+}
+
+// Use a stable sibling file: the cache itself may be replaced or removed.
+// Closing the returned file releases the lock, including on process exit.
+func lockCache(path string) (*os.File, error) {
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		return nil, fmt.Errorf("cache dir: %w", err)
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open lock: %w", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("lock cache: %w", err)
+	}
+	return lock, nil
 }
 
 func readState() State {

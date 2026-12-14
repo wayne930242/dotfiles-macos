@@ -10,19 +10,26 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
 const codexEvery = 5 * time.Minute
+
+type codexTrigger uint8
+
+const (
+	codexTick codexTrigger = iota
+	codexWake
+	codexClick // opening the popup or changing the default must not spend a wake retry
+)
 
 var (
 	codexCache = filepath.Join(cacheDir, "codex.json")
 	codexKey   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// The only data crossing the Bun boundary. Checked and At are local timestamps
-// in nanoseconds; reset is the service's Unix time in seconds.
+// Checked, At and Pending are local nanosecond timestamps, never sent to Bun.
+// Reset is the service's Unix time in seconds.
 type Codex struct {
 	Checked  int64          `json:"checked"`
 	Error    string         `json:"error,omitempty"`
@@ -38,10 +45,12 @@ type CodexAccount struct {
 }
 
 type CodexUsage struct {
-	At    int64        `json:"at"`
-	Issue string       `json:"issue,omitempty"`
-	Five  *CodexWindow `json:"five,omitempty"`
-	Week  *CodexWindow `json:"week,omitempty"`
+	At      int64        `json:"at"`                // age of the displayed sample
+	Pending int64        `json:"pending,omitempty"` // outstanding request, independent of At
+	Wake    bool         `json:"wake,omitempty"`    // this attempt was triggered by wake
+	Issue   string       `json:"issue,omitempty"`
+	Five    *CodexWindow `json:"five,omitempty"`
+	Week    *CodexWindow `json:"week,omitempty"`
 }
 
 type CodexWindow struct {
@@ -58,12 +67,24 @@ func readCodex() Codex {
 	return cx
 }
 
+func (u CodexUsage) due(now time.Time, trigger codexTrigger) bool {
+	at := u.At
+	if u.Pending != 0 {
+		at = u.Pending
+	} else if trigger == codexTick && u.Wake && u.Issue == "usage unavailable" {
+		// The network may not have been up yet. The retry itself is not a wake.
+		return true
+	}
+	age := now.Sub(time.Unix(0, at))
+	return age < 0 || age >= codexEvery
+}
+
 func codexDue(cx Codex, now time.Time) bool {
 	if age := now.Sub(time.Unix(0, cx.Checked)); age < 0 || age >= codexEvery {
 		return true
 	}
 	for _, a := range cx.Accounts {
-		if a.Usage != nil && now.Sub(time.Unix(0, a.Usage.At)) >= codexEvery {
+		if a.Usage != nil && a.Usage.due(now, codexTick) {
 			return true
 		}
 	}
@@ -104,17 +125,11 @@ func piAccounts(action string, ids ...string) (Codex, error) {
 // Serialize only the local changes. A process can always switch while another
 // is fetching quotas. A killed writer leaves the previous cache intact.
 func updateCodex(change func(*Codex)) error {
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		return fmt.Errorf("cache dir: %w", err)
-	}
-	lock, err := os.OpenFile(codexCache+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := lockCache(codexCache)
 	if err != nil {
 		return fmt.Errorf("codex lock: %w", err)
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return fmt.Errorf("codex lock: %w", err)
-	}
 	cx := readCodex()
 	change(&cx)
 	tmp, err := os.CreateTemp(cacheDir, "codex-*.json")
@@ -137,25 +152,29 @@ func updateCodex(change func(*Codex)) error {
 
 // Carry forward only fresh usage for the same identity. Reserve each due
 // request before releasing the lock, including attempts that may later fail.
-func (cx *Codex) reserve(previous Codex, wake bool, now time.Time) []string {
+func (cx *Codex) reserve(previous Codex, trigger codexTrigger, now time.Time) []string {
 	cx.Checked = now.UnixNano()
-	old := make(map[string]*CodexUsage)
+	old := make(map[string]CodexAccount)
 	for _, a := range previous.Accounts {
-		old[a.ID] = a.Usage
+		old[a.ID] = a
 	}
 	var ids []string
 	for i, a := range cx.Accounts {
 		if a.Issue != "" {
 			continue
 		}
-		if u := old[a.ID]; u != nil && !wake {
-			if age := now.Sub(time.Unix(0, u.At)); age >= 0 && age < codexEvery {
-				cx.Accounts[i].Usage = u
-				continue
-			}
+		prev := old[a.ID]
+		if trigger != codexWake && prev.Usage != nil && !prev.Usage.due(now, trigger) {
+			cx.Accounts[i].Usage = prev.Usage
+			continue
 		}
 		ids = append(ids, a.ID)
-		cx.Accounts[i].Usage = &CodexUsage{At: cx.Checked, Issue: "updating…"}
+		u := CodexUsage{At: cx.Checked, Issue: "updating…"}
+		if prev.problem(now) == "" {
+			u = *prev.Usage // retain the original sample time and window resets
+		}
+		u.Pending, u.Wake = cx.Checked, trigger == codexWake
+		cx.Accounts[i].Usage = &u
 	}
 	return ids
 }
@@ -164,22 +183,26 @@ func (cx *Codex) reserve(previous Codex, wake bool, now time.Time) []string {
 // removal, or login wins over a slow reply.
 func (cx *Codex) finish(at int64, result Codex) {
 	for i, a := range cx.Accounts {
-		if a.Usage == nil || a.Usage.At != at {
+		if a.Usage == nil || a.Usage.Pending != at {
 			continue
 		}
-		u := &CodexUsage{At: at, Issue: "usage unavailable"}
+		u := &CodexUsage{At: at, Wake: a.Usage.Wake, Issue: "usage unavailable"}
 		for _, r := range result.Accounts {
-			if r.ID == a.ID && r.Usage != nil {
-				u = r.Usage
-				u.At = at
-				break
+			if r.ID != a.ID {
+				continue
 			}
+			if r.Issue != "" {
+				u.Issue = r.Issue // login changed between list and usage
+			} else if r.Usage != nil {
+				u.Issue, u.Five, u.Week = r.Usage.Issue, r.Usage.Five, r.Usage.Week
+			}
+			break
 		}
 		cx.Accounts[i].Usage = u
 	}
 }
 
-func refreshCodex(wake bool, switchID string) error {
+func refreshCodex(trigger codexTrigger, switchID string) error {
 	var ids []string
 	var at int64
 	var problem error
@@ -198,7 +221,7 @@ func refreshCodex(wake bool, switchID string) error {
 		} else if cx.Error != "" {
 			problem = errors.New("Codex switch failed")
 		}
-		ids = cx.reserve(old, wake, time.Now())
+		ids = cx.reserve(old, trigger, time.Now())
 		at = cx.Checked
 	})
 	if err != nil {

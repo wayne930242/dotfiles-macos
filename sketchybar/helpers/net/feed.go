@@ -69,11 +69,16 @@ func (f *feeder) publish(online bool, rows []Row, head string) {
 	if err := writeState(s); err != nil {
 		fmt.Fprintln(os.Stderr, "net:", err)
 	}
-	if f.shown != nil && (f.shown.Online != online || f.shown.Head != head) && popupOpen() {
-		if !online {
-			clearQR()
-		}
-		drawPopup(s, f.colors)
+	if f.shown != nil && (f.shown.Online != online || f.shown.Head != head) {
+		updateBar(func() {
+			if !popupOpen() {
+				return
+			}
+			if !online {
+				clearQR()
+			}
+			drawPopupLocked(s, f.colors)
+		})
 	}
 	f.shown = &s
 	f.border = setBorder(f.colors, online && Count(rows).Waiting > 0, f.border)

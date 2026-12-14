@@ -72,7 +72,7 @@ func run(args []string) error {
 		closePopup()
 		return caffeine(arg, arg2)
 	case cmd == "codex" && arg == "switch" && codexKey.MatchString(arg2):
-		return refreshCodex(false, arg2)
+		return refreshCodex(codexClick, arg2)
 	case cmd == "claude" && arg == "switch" && arg2 != "":
 		return switchAccount(arg2)
 	case cmd == "claude" && arg == "dashboard":
@@ -91,9 +91,11 @@ func run(args []string) error {
 func event(sender string) error {
 	switch sender {
 	case "mouse.exited.global":
-		if popupOpen() {
-			closePopup()
-		}
+		updateBar(func() {
+			if popupOpen() {
+				closePopupLocked()
+			}
+		})
 		return nil
 	case "forced":
 		// A reload resets the pill to its hidden default with its popup closed
@@ -104,7 +106,7 @@ func event(sender string) error {
 	if err != nil {
 		return err
 	}
-	drawPill(c)
+	updateBar(func() { drawPill(c) })
 	return refreshAccounts(sender == "system_woke", false)
 }
 
@@ -112,7 +114,13 @@ func event(sender string) error {
 func refreshAccounts(wake, opening bool) error {
 	cx := make(chan error, 1)
 	if wake || opening || codexDue(readCodex(), time.Now()) {
-		go func() { cx <- refreshCodex(wake, "") }()
+		trigger := codexTick
+		if wake {
+			trigger = codexWake
+		} else if opening {
+			trigger = codexClick
+		}
+		go func() { cx <- refreshCodex(trigger, "") }()
 	} else {
 		cx <- nil
 	}

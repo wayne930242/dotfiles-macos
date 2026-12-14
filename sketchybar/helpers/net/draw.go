@@ -61,6 +61,18 @@ func PillOf(c map[string]string, accounts []Account, cx Codex, now time.Time) Pi
 	return p
 }
 
+// Hold the same lock from the first cache read to the last SketchyBar call.
+// Each event, click and feed update may come from a different process.
+func updateBar(draw func()) {
+	lock, err := lockCache(popupFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "net: draw:", err)
+		return
+	}
+	defer lock.Close()
+	draw()
+}
+
 func drawPill(c map[string]string) {
 	p := PillOf(c, readAccounts(), readCodex(), time.Now())
 	drawing := "on"
@@ -78,14 +90,16 @@ func redraw() {
 		fmt.Fprintln(os.Stderr, "net:", err)
 		return
 	}
-	drawPill(c)
-	if popupOpen() {
-		drawPopup(readState(), c)
-	}
+	updateBar(func() {
+		drawPill(c)
+		if popupOpen() {
+			drawPopupLocked(readState(), c)
+		}
+	})
 }
 
 // Rebuild the popup in one SketchyBar call: Codex, Straw Net while online, then Claude.
-func drawPopup(s State, c map[string]string) {
+func drawPopupLocked(s State, c map[string]string) {
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "net: locate binary:", err)
@@ -189,40 +203,55 @@ func popupOpenAs(nonce string) bool {
 }
 
 func closePopup() {
+	updateBar(closePopupLocked)
+}
+
+func closePopupLocked() {
 	// The QR's pairing code stays valid for ten minutes, so it leaves with the popup
 	sketchybar("--set", "net", "popup.drawing=off", "--remove", `/net\.row\..*/`)
 	_ = os.Remove(popupFlag)
 	clearQR()
 }
 
-// Show cached rows before checking Pi, ccswitch, or the tailnet.
-func toggle() error {
+// Toggle from cache, releasing the lock before checking Pi, ccswitch or the tailnet.
+func toggleCached() (string, bool, error) {
+	lock, err := lockCache(popupFlag)
+	if err != nil {
+		return "", false, fmt.Errorf("popup lock: %w", err)
+	}
+	defer lock.Close()
 	if popupOpen() {
-		closePopup()
-		return nil
+		closePopupLocked()
+		return "", false, nil
 	}
 	clearQR() // a QR from an earlier opening may be used up or expired
 	c, err := colors()
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	s := readState()
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		return fmt.Errorf("cache dir: %w", err)
-	}
 	// Each opening gets its own nonce, so a QR request from an earlier opening cannot draw into this one
 	nonce := strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.WriteFile(popupFlag, []byte(nonce), 0o600); err != nil {
-		return fmt.Errorf("popup flag: %w", err)
+		return "", false, fmt.Errorf("popup flag: %w", err)
 	}
-	drawPopup(s, c)
+	drawPopupLocked(s, c)
 	sketchybar("--set", "net", "popup.drawing=on")
+	return nonce, s.Online, nil
+}
+
+func toggle() error {
+	nonce, online, err := toggleCached()
+	if err != nil || nonce == "" {
+		return err
+	}
 	accounts := make(chan error, 1)
 	go func() { accounts <- refreshAccounts(false, true) }()
-	if s.Online && tailnetUp() && popupOpenAs(nonce) && readState().Online {
-		_ = os.WriteFile(qrWant, nil, 0o600)
-		drawPopup(readState(), c)
-		err = makeQR(nonce)
+	if online && tailnetUp() {
+		var wanted bool
+		if wanted, err = requestQR(nonce); wanted {
+			err = makeQR(nonce)
+		}
 	}
 	return errors.Join(err, <-accounts)
 }

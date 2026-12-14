@@ -127,30 +127,50 @@ func QRSide() int {
 	return 0
 }
 
-// makeQR fetches a fresh pairing QR into the QR row of the popup opening that nonce names, or the reason it failed.
+// The tailnet check may have outlived the opening that started it.
+func requestQR(nonce string) (bool, error) {
+	lock, err := lockCache(popupFlag)
+	if err != nil {
+		return false, fmt.Errorf("popup lock: %w", err)
+	}
+	defer lock.Close()
+	s := readState()
+	if !popupOpenAs(nonce) || !s.Online {
+		return false, nil
+	}
+	c, err := colors()
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(qrWant, nil, 0o600); err != nil {
+		return false, fmt.Errorf("request qr: %w", err)
+	}
+	drawPopupLocked(s, c)
+	return true, nil
+}
+
+// Pair and encode outside the lock. Publish only into the same open popup,
+// unless the feed already withdrew the request when it went offline.
 func makeQR(nonce string) error {
 	p, err := remotePair()
-	// The request can take seconds: a popup closed or opened again meanwhile gets no QR from it, and
-	// no pairing code stays on disk
-	if !popupOpenAs(nonce) {
+	var buf bytes.Buffer
+	if err == nil {
+		if err := png.Encode(&buf, QRImage(p.Rows)); err != nil {
+			return fmt.Errorf("encode qr: %w", err)
+		}
+	}
+	lock, lockErr := lockCache(popupFlag)
+	if lockErr != nil {
+		return fmt.Errorf("popup lock: %w", lockErr)
+	}
+	defer lock.Close()
+	if _, statErr := os.Stat(qrWant); statErr != nil || !popupOpenAs(nonce) || !readState().Online {
 		return err
 	}
 	if err != nil {
 		_ = os.WriteFile(qrErr, []byte(err.Error()), 0o600)
-	} else {
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, QRImage(p.Rows)); err != nil {
-			return fmt.Errorf("encode qr: %w", err)
-		}
-		if err := os.WriteFile(qrFile, buf.Bytes(), 0o600); err != nil {
-			return fmt.Errorf("write qr: %w", err)
-		}
-	}
-	if !popupOpenAs(nonce) {
-		if !popupOpen() {
-			clearQR()
-		}
-		return err
+	} else if err := os.WriteFile(qrFile, buf.Bytes(), 0o600); err != nil {
+		return fmt.Errorf("write qr: %w", err)
 	}
 	c, cerr := colors()
 	if cerr != nil {
