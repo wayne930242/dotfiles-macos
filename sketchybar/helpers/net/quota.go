@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"unicode/utf8"
 )
 
 const usageEvery = 15 * time.Minute
@@ -46,13 +47,40 @@ func (w *CodexWindow) percent(now time.Time) string {
 	return strconv.FormatFloat(*w.Used, 'f', -1, 64) + "%"
 }
 
-func (w *CodexWindow) label(now time.Time) string {
+// Both providers use the same columns, including during countdown-only updates.
+const emailWidth = 22
+
+type accountColumns struct {
+	name, percent int
+}
+
+func (cx Codex) columns(now time.Time) accountColumns {
+	cols := accountColumns{name: emailWidth, percent: 4}
+	for _, a := range cx.Accounts {
+		cols.name = max(cols.name, utf8.RuneCountInString(a.Name))
+		if a.problem(now) == "" {
+			for _, w := range []*CodexWindow{a.Usage.Week, a.Usage.Five} {
+				cols.percent = max(cols.percent, utf8.RuneCountInString(w.percent(now)))
+			}
+		}
+	}
+	return cols
+}
+
+func (cols accountColumns) window(pct, reset string) string {
+	if reset != "" {
+		reset = "↻" + reset
+	}
+	return fmt.Sprintf("%*s %-6s", cols.percent, pct, reset)
+}
+
+func (w *CodexWindow) label(cols accountColumns, now time.Time) string {
 	pct := w.percent(now)
 	reset := ""
 	if pct != "–" && w.Reset != 0 {
-		reset = "↻" + Span(time.Unix(w.Reset, 0).Sub(now))
+		reset = Span(time.Unix(w.Reset, 0).Sub(now))
 	}
-	return fmt.Sprintf("%4s %-6s", pct, reset)
+	return cols.window(pct, reset)
 }
 
 func (a CodexAccount) problem(now time.Time) string {
@@ -84,7 +112,11 @@ func (cx Codex) pill(now time.Time) string {
 		if problem := a.problem(now); problem != "" {
 			return prefix + problem
 		}
-		return prefix + "5h " + a.Usage.Five.percent(now) + " · 7d " + a.Usage.Week.percent(now)
+		label := prefix + "7d " + a.Usage.Week.percent(now)
+		if five := a.Usage.Five.percent(now); five != "–" {
+			label += " · 5h " + five
+		}
+		return label
 	}
 	if cx.Error != "" {
 		return "CX · " + cx.Error
@@ -95,8 +127,8 @@ func (cx Codex) pill(now time.Time) string {
 	return ""
 }
 
-func (a CodexAccount) label(c map[string]string, width int, now time.Time) (string, string) {
-	name := fmt.Sprintf("%-*s  ", width, a.Name)
+func (a CodexAccount) label(c map[string]string, cols accountColumns, now time.Time) (string, string) {
+	name := fmt.Sprintf("%-*s  ", cols.name, a.Name)
 	if problem := a.problem(now); problem != "" {
 		return name + problem, c["YELLOW"]
 	}
@@ -111,5 +143,9 @@ func (a CodexAccount) label(c map[string]string, width int, now time.Time) (stri
 	if tone == "" {
 		tone = c["LABEL_COLOR"]
 	}
-	return name + "5h " + u.Five.label(now) + "  7d " + u.Week.label(now), tone
+	label := name + "7d " + u.Week.label(cols, now)
+	if u.Five.percent(now) != "–" {
+		label += "  5h " + u.Five.label(cols, now)
+	}
+	return label, tone
 }

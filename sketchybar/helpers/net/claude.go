@@ -116,13 +116,8 @@ func UsageTone(c map[string]string, pct int) string {
 	return ""
 }
 
-// AccountLabel is an account's popup row: its email, then its 7-day usage and the time to its reset.
-func AccountLabel(a Account, now time.Time) string {
-	email := []rune(a.Email)
-	if len(email) > 22 {
-		email = email[:22]
-	}
-	label := fmt.Sprintf("%-22s  ", string(email))
+func (a Account) label(cols accountColumns, now time.Time) string {
+	label := fmt.Sprintf("%-*.*s  ", cols.name, emailWidth, a.Email)
 	switch a.Status() {
 	case "login":
 		return label + "login needs attention"
@@ -131,15 +126,7 @@ func AccountLabel(a Account, now time.Time) string {
 	case "unavailable":
 		return label + "usage unavailable for now"
 	}
-	label += fmt.Sprintf("7d %3d%%", a.Seven())
-	reset := ""
-	if r := a.ResetsIn(now); r != "" {
-		reset = " ↻" + r
-	}
-	for len([]rune(reset)) < 7 {
-		reset += " "
-	}
-	return label + reset
+	return label + "7d " + cols.window(fmt.Sprintf("%d%%", a.Seven()), a.ResetsIn(now))
 }
 
 func findCcswitch() (string, bool) {

@@ -23,7 +23,6 @@ for sid in "${WORKSPACES[@]}"; do
     sketchybar --add item "space.$sid" left \
                --set "space.$sid" \
                      icon="$sid" \
-                     icon.font="Hack Nerd Font Mono:Bold:15.0" \
                      icon.color="$SPACE_INACTIVE" \
                      icon.highlight_color="$SPACE_ACTIVE" \
                      icon.padding_left=7 \

@@ -89,10 +89,11 @@ func TestAccounts(t *testing.T) {
 		t.Fatalf("num %q seven %d", a[2].Num, a[2].Seven())
 	}
 	now := time.Date(2026, 11, 5, 22, 0, 0, 0, time.UTC)
-	if got, want := AccountLabel(a[2], now), "c@x.io                  7d  58% ↻3h00m"; got != want {
+	cols := Codex{}.columns(now)
+	if got, want := a[2].label(cols, now), "c@x.io                  7d  58% ↻3h00m"; got != want {
 		t.Fatalf("AccountLabel = %q, want %q", got, want)
 	}
-	if got := AccountLabel(a[1], now); !strings.HasSuffix(got, "login needs attention") {
+	if got := a[1].label(cols, now); !strings.HasSuffix(got, "login needs attention") {
 		t.Fatalf("login label %q", got)
 	}
 }

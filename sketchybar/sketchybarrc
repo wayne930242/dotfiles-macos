@@ -50,13 +50,13 @@ sketchybar --add item notch left \
 # ══════════════════════════════════════════════════════════════════════════════
 
 defaults=(
-    icon.font="$FONT:Bold:15.0"
+    icon.font="$FONT:Bold:14.0"
     icon.color=$ICON_COLOR
     icon.padding_left=8
     icon.padding_right=4
     # Hack Nerd Font comes in Regular and Bold only: a missing weight falls back to the
     # system font, which has no Nerd Font glyphs
-    label.font="$FONT:Bold:14.0"
+    label.font="$FONT:Regular:13.0"
     label.color=$LABEL_COLOR
     label.padding_left=4
     label.padding_right=8

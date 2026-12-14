@@ -38,6 +38,15 @@ check_sketchybar() {
     assert_contains "$SKETCHYBAR_DIR/themes/catppuccin-mocha.sh" 'MOCHA_BASE=1e1e2e'
     assert_contains "$SKETCHYBAR_DIR/themes/cyberpunk.sh" 'export CYAN=0xff00fff7'
 
+    assert_contains "$SKETCHYBAR_DIR/sketchybarrc" 'FONT="Hack Nerd Font Mono"'
+    assert_contains "$SKETCHYBAR_DIR/sketchybarrc" 'icon.font="$FONT:Bold:14.0"'
+    assert_contains "$SKETCHYBAR_DIR/sketchybarrc" 'label.font="$FONT:Regular:13.0"'
+    assert_contains "$SKETCHYBAR_DIR/items/spaces.sh" 'label.font="sketchybar-app-font:Regular:16.0"'
+    if grep -nE '(icon|label)\.font=' "$SKETCHYBAR_DIR"/items/*.sh | grep -vF 'label.font="sketchybar-app-font:Regular:16.0"'; then
+        echo 'FAIL: ordinary items should inherit SketchyBar font defaults' >&2
+        return 1
+    fi
+
     # Colors come only from the theme files, never hard-coded in items or plugins
     local hardcoded
     hardcoded=$(grep -rnE '0x[0-9a-fA-F]{8}' "$SKETCHYBAR_DIR/items" "$SKETCHYBAR_DIR/plugins" "$SKETCHYBAR_DIR/sketchybarrc" || true)

@@ -54,7 +54,7 @@ func PillOf(c map[string]string, accounts []Account, cx Codex, now time.Time) Pi
 	}
 	if label := cx.current(now).pill(now); label != "" {
 		if p.Label != "" {
-			p.Label += "  │  "
+			p.Label += " │ "
 		}
 		p.Label += label
 	}
@@ -98,32 +98,24 @@ func redraw() {
 	})
 }
 
-func (cx Codex) nameWidth() int {
-	width := 8
-	for _, a := range cx.Accounts {
-		width = max(width, len(a.Name))
-	}
-	return width
-}
-
 // Rebuilding the popup on each tick flickers and replaces the QR row.
 func drawCountdownsLocked(c map[string]string, now time.Time) {
 	var args []string
 	cx := readCodex().current(now)
-	width := cx.nameWidth()
+	cols := cx.columns(now)
 	for i, a := range cx.Accounts {
-		label, tone := a.label(c, width, now)
+		label, tone := a.label(c, cols, now)
 		args = append(args, "--set", fmt.Sprintf("net.row.codex.%d", i), "label="+label, "label.color="+tone)
 	}
 	for i, a := range readAccounts() {
-		args = append(args, "--set", fmt.Sprintf("net.row.claude.%d", i), "label="+AccountLabel(a, now))
+		args = append(args, "--set", fmt.Sprintf("net.row.claude.%d", i), "label="+a.label(cols, now))
 	}
 	if len(args) != 0 {
 		sketchybar(args...)
 	}
 }
 
-// Rebuild the popup in one SketchyBar call: Codex, Straw Net while online, then Claude.
+// Rebuild the popup in one SketchyBar call: Straw Net while online, Claude, then Codex.
 func drawPopupLocked(s State, c map[string]string) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -148,28 +140,17 @@ func drawPopupLocked(s State, c map[string]string) {
 
 	now := time.Now()
 	cx := readCodex().current(now)
-	heading("net.row.h.codex", "Codex")
-	add("net.row.h.default", "icon.drawing=off", "label=% used · ● default for new Pi sessions", "label.color="+c["SPACE_OCCUPIED"])
-	width, selected := cx.nameWidth(), false
-	for _, a := range cx.Accounts {
-		selected = selected || a.Active
-	}
-	if cx.Error != "" {
-		add("net.row.codex.error", "icon.drawing=off", "label="+cx.Error, "label.color="+c["RED"])
-	} else if !selected && len(cx.Accounts) > 0 {
-		add("net.row.codex.error", "icon.drawing=off", "label=Default missing · choose an account", "label.color="+c["YELLOW"])
-	}
-	for i, a := range cx.Accounts {
-		mark, color := "○ ", c["SPACE_INACTIVE"]
-		if a.Active {
-			mark, color = "● ", c["GREEN"]
+	cols := cx.columns(now)
+	accountRow := func(name, number string, active bool, label, tone, action string) {
+		mark, color := "○", c["SPACE_INACTIVE"]
+		if active {
+			mark, color = "●", c["GREEN"]
 		}
-		label, tone := a.label(c, width, now)
 		props := []string{"label.color=" + tone}
-		if codexKey.MatchString(a.ID) {
-			props = append(props, "click_script="+self+" codex switch "+a.ID)
+		if action != "" {
+			props = append(props, "click_script="+self+" "+action)
 		}
-		row(fmt.Sprintf("net.row.codex.%d", i), mark+strconv.Itoa(i+1), color, label, props...)
+		row(name, fmt.Sprintf("%s %3s", mark, "#"+number), color, label, props...)
 	}
 
 	if s.Online {
@@ -184,12 +165,8 @@ func drawPopupLocked(s State, c map[string]string) {
 	}
 
 	if accounts := readAccounts(); accounts != nil {
-		heading("net.row.h.claude", "Claude")
+		heading("net.row.h.claude", "CC Switch · Claude")
 		for i, a := range accounts {
-			mark, markColor := "○ ", c["SPACE_INACTIVE"]
-			if a.Active {
-				mark, markColor = "● ", c["GREEN"]
-			}
 			text := c["LABEL_COLOR"]
 			switch a.Status() {
 			case "login":
@@ -201,16 +178,34 @@ func drawPopupLocked(s State, c map[string]string) {
 					text = t
 				}
 			}
-			props := []string{"icon=" + mark + "#" + string(a.Num), "icon.drawing=on", "icon.color=" + markColor,
-				"label=" + AccountLabel(a, now), "label.color=" + text}
-			// click_script runs through sh -c: only an account number goes into it
+			action := ""
 			if accountNum.MatchString(string(a.Num)) {
-				props = append(props, "click_script="+self+" claude switch "+string(a.Num))
+				action = "claude switch " + string(a.Num)
 			}
-			add(fmt.Sprintf("net.row.claude.%d", i), props...)
+			accountRow(fmt.Sprintf("net.row.claude.%d", i), string(a.Num), a.Active, a.label(cols, now), text, action)
 		}
 		row("net.row.dashboard", glyphDashboard, c["ICON_COLOR"], "Open ccswitch dashboard",
 			"label.color="+c["SPACE_INACTIVE"], "click_script="+self+" claude dashboard")
+	}
+
+	heading("net.row.h.codex", "Pi Accounts · Codex")
+	add("net.row.h.default", "icon.drawing=off", "label=● Default for new Pi sessions", "label.color="+c["SPACE_OCCUPIED"])
+	selected := false
+	for _, a := range cx.Accounts {
+		selected = selected || a.Active
+	}
+	if cx.Error != "" {
+		add("net.row.codex.error", "icon.drawing=off", "label="+cx.Error, "label.color="+c["RED"])
+	} else if !selected && len(cx.Accounts) > 0 {
+		add("net.row.codex.error", "icon.drawing=off", "label=Default missing · choose an account", "label.color="+c["YELLOW"])
+	}
+	for i, a := range cx.Accounts {
+		label, tone := a.label(c, cols, now)
+		action := ""
+		if codexKey.MatchString(a.ID) {
+			action = "codex switch " + a.ID
+		}
+		accountRow(fmt.Sprintf("net.row.codex.%d", i), strconv.Itoa(i+1), a.Active, label, tone, action)
 	}
 	sketchybar(args...)
 }

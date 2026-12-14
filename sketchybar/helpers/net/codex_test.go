@@ -17,10 +17,11 @@ func TestCodexDisplay(t *testing.T) {
 		Week: &CodexWindow{Used: &week, Reset: now.Add(76 * time.Hour).Unix()},
 	}
 	cx := Codex{Checked: now.UnixNano(), Accounts: []CodexAccount{{Name: "work", Active: true, Usage: u}}}
-	if got, tone := cx.Accounts[0].label(colors, 8, now); got != "work      5h  24% ↻2h14m  7d  63% ↻3d04h" || tone != "y" {
+	cols := accountColumns{name: 8, percent: 4}
+	if got, tone := cx.Accounts[0].label(colors, cols, now); got != "work      7d  63% ↻3d04h  5h  24% ↻2h14m" || tone != "y" {
 		t.Fatalf("row %q tone %q", got, tone)
 	}
-	if got := PillOf(colors, nil, cx, now).Label; got != "CX 1 · 5h 24% · 7d 63%" {
+	if got := PillOf(colors, nil, cx, now).Label; got != "CX 1 · 7d 63% · 5h 24%" {
 		t.Fatalf("without ccswitch: %q", got)
 	}
 	if got := PillOf(colors, nil, cx, now.Add(6*time.Minute)).Label; got != "CX · accounts stale" {
@@ -28,7 +29,10 @@ func TestCodexDisplay(t *testing.T) {
 	}
 	for _, missing := range []*CodexWindow{nil, {}, {Used: &five, Reset: now.Unix()}} {
 		u.Five = missing
-		if got := cx.pill(now); got != "CX 1 · 5h – · 7d 63%" {
+		if got, _ := cx.Accounts[0].label(colors, cols, now); got != "work      7d  63% ↻3d04h" {
+			t.Errorf("weekly-only row: %q", got)
+		}
+		if got := cx.pill(now); got != "CX 1 · 7d 63%" {
 			t.Errorf("weekly-only: %q", got)
 		}
 	}
@@ -49,10 +53,10 @@ func TestCodexReserveKeepsDisplayableUsage(t *testing.T) {
 	if got := next.reserve(previous, now); !reflect.DeepEqual(got, []string{"a"}) {
 		t.Fatalf("fetch %v", got)
 	}
-	if got := PillOf(nil, nil, next, now).Label; got != "CX 1 · 5h 27% · 7d 27%" {
+	if got := PillOf(nil, nil, next, now).Label; got != "CX 1 · 7d 27% · 5h 27%" {
 		t.Errorf("reserve replaced numbers: %q", got)
 	}
-	if got, _ := next.Accounts[0].label(nil, 8, now.Add(time.Second)); !strings.Contains(got, "5h    –") || !strings.Contains(got, "7d  27%") {
+	if got, _ := next.Accounts[0].label(nil, next.columns(now), now.Add(time.Second)); strings.Contains(got, "5h") || !strings.Contains(got, "7d  27%") {
 		t.Errorf("reset during fetch: %q", got)
 	}
 	if got := next.pill(now.Add(31 * time.Second)); strings.Contains(got, "%") {

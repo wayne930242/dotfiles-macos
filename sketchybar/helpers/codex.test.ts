@@ -92,11 +92,11 @@ function invoke(sender: string, ...args: string[]) {
 test("Codex popup uses Pi's default for new sessions and preserves the other settings", () => {
   const original = read(store), login = read(auth);
   const { output } = run("toggle");
-  expect(output).toContain("% used · ● default for new Pi sessions");
-  expect(output).toContain("label=#8 · 7d 3%  │  CX 1 · 5h 24% · 7d 63%");
+  expect(output).toContain("label=● Default for new Pi sessions");
+  expect(output).toContain("label=#8 · 7d 3% │ CX 1 · 7d 63% · 5h 24%");
   expect(output).not.toMatch(/Caffeine|Keep awake|net.row.sleep/);
-  expect(output).toContain("label=team      rate limited");
-  expect(output).toContain("label=Pi login  5h  24%");
+  expect(output).toContain(`label=${"team".padEnd(24)}rate limited`);
+  expect(output).toMatch(/label=Pi login {16}7d  63% ↻\S+ +5h  24%/);
   expect(output).toContain("label.color=YELLOW");
   expect(output).toContain(" claude switch 8");
   expect(output).toContain(" claude dashboard");
@@ -107,7 +107,7 @@ test("Codex popup uses Pi's default for new sessions and preserves the other set
   expect(ids).toHaveLength(4);
   const switched = run("codex", "switch", ids[3]);
   expect(switched.status).toBe(0);
-  expect(switched.output).toContain("CX 4 · 5h 24% · 7d 63%");
+  expect(switched.output).toContain("CX 4 · 7d 63% · 5h 24%");
   const expected = JSON.parse(original);
   expected.providers[provider].active = "work";
   expect(JSON.parse(read(store))).toEqual(expected);
@@ -116,7 +116,7 @@ test("Codex popup uses Pi's default for new sessions and preserves the other set
   expect(read(auth)).toBe(login);
   run("toggle"); // close, then reopen after changing the default in Pi
   save(store, expected);
-  expect(run("toggle").output).toContain("CX 4 · 5h 24% · 7d 63%");
+  expect(run("toggle").output).toContain("CX 4 · 7d 63% · 5h 24%");
   expect(read(join(dir, "calls")).trim().split("\n").sort()).toEqual(["builtin", "personal", "team", "work"]);
 }, 15000);
 
@@ -131,7 +131,7 @@ test("a stale click follows the same account, never the old row or a replacement
   expect(rejected.status).not.toBe(0);
   expect(rejected.output).toContain("switch failed");
   expect(JSON.parse(read(store))).toEqual(data);
-  expect(run("codex", "switch", ids[3]).output).toContain("CX 3 · 5h 24% · 7d 63%");
+  expect(run("codex", "switch", ids[3]).output).toContain("CX 3 · 7d 63% · 5h 24%");
   data.providers[provider].active = "work";
   accounts.team = credential("different");
   save(store, data);
@@ -149,9 +149,9 @@ test("invalid, missing and expired credentials never fetch, and failure stays lo
   save(auth, { [provider]: { type: "oauth", access: "canary-invalid" } });
   const { output } = run("toggle");
   expect(output).toContain("CX 1 · invalid login");
-  expect(output).toContain("label=work      expired");
-  expect(output).toContain("label=personal  no account ID");
-  expect(output).toContain("label=team      usage unavailable");
+  expect(output).toContain(`label=${"work".padEnd(24)}expired`);
+  expect(output).toContain(`label=${"personal".padEnd(24)}no account ID`);
+  expect(output).toContain(`label=${"team".padEnd(24)}usage unavailable`);
   expect(read(join(dir, "calls"))).toBe("bad\n");
   run("toggle");
   rmSync(auth);
@@ -160,7 +160,7 @@ test("invalid, missing and expired credentials never fetch, and failure stays lo
   run("toggle");
   save(store, { version: 2, providers: { [provider]: { secret: "canary-secret" } } });
   const unsupported = run("toggle");
-  expect(unsupported.output).toContain("#8 · 7d 3%  │  CX · Pi accounts unavailable");
+  expect(unsupported.output).toContain("#8 · 7d 3% │ CX · Pi accounts unavailable");
   expect(read(join(cache, "codex.json"))).not.toContain("active");
   expect(read(store)).toContain("canary-secret");
 }, 15000);
@@ -176,8 +176,8 @@ test("a failed Pi list hides the old default but preserves samples, failures and
   run("toggle");
   writeFileSync(store, original);
   const recovered = run("toggle").output;
-  expect(recovered).toContain("CX 1 · 5h 24% · 7d 63%");
-  expect(recovered).toContain("label=team      rate limited");
+  expect(recovered).toContain("CX 1 · 7d 63% · 5h 24%");
+  expect(recovered).toContain(`label=${"team".padEnd(24)}rate limited`);
   expect(read(join(dir, "calls"))).toBe(calls);
 }, 15000);
 

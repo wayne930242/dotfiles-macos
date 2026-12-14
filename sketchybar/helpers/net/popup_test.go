@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // Run the helpers with all their package-level paths rooted in a temporary HOME.
@@ -96,7 +97,20 @@ func TestPopupInterleaving(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	now := time.Now()
+	week := 55.0
+	cx := Codex{Checked: now.UnixNano(), Accounts: []CodexAccount{{
+		Name: "Pi login", Active: true, ID: strings.Repeat("a", 64),
+		Usage: &CodexUsage{At: now.UnixNano(), Week: &CodexWindow{Used: &week}},
+	}}}
+	if err := writeAccountCache(codexCache, cx); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAccountCache(claudeCache, accountsOf(t, `[{"num":10,"email":"work@example.com","usage":{"seven_day":{"utilization":89}}}]`)); err != nil {
+		t.Fatal(err)
+	}
 	redraw()
+	updateBar(func() { drawCountdownsLocked(c, time.Now()) })
 	if QRSide() == 0 {
 		if err := makeQR("open"); err != nil {
 			t.Fatal(err)
@@ -110,6 +124,21 @@ func TestPopupInterleaving(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
 	if !strings.Contains(string(log), "label=Remote QR…") || !strings.Contains(lines[len(lines)-1], "background.image="+qrFile) {
 		t.Errorf("rebuild masked the published QR: %s", log)
+	}
+	_, rest, _ := strings.Cut(string(log), "--remove")
+	for _, want := range []string{"label=Straw Net", "label=Remote QR…", "label=Open Straw Net",
+		"label=CC Switch · Claude", "icon=○ #10", " claude switch 10", "label=Open ccswitch dashboard",
+		"label=Pi Accounts · Codex", "label=● Default for new Pi sessions", "icon=●  #1", " codex switch " + cx.Accounts[0].ID} {
+		var ok bool
+		if _, rest, ok = strings.Cut(rest, want); !ok {
+			t.Errorf("missing or misplaced %q in popup: %s", want, log)
+			break
+		}
+	}
+	for _, want := range []string{"label=work@example.com        7d  89%", "label=Pi login                7d  55%"} {
+		if strings.Count(string(log), want) != 2 {
+			t.Errorf("expected %q at open and countdown", want)
+		}
 	}
 	closePopup()
 	redraw()

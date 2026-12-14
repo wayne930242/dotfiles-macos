@@ -145,7 +145,7 @@ Every group is one pill with the same background and a neutral border; icons tak
 ### Agent pill
 
 `#8 · 7d 3%` means the active Claude Code account is #8 and has used 3% of its weekly quota.
-`CX 1 · 5h 24% · 7d 63%` gives the number of the default Codex account for new Pi sessions and the share used in each window.
+`CX 1 · 7d 63% · 5h 24%` gives the number of the default Codex account for new Pi sessions and the share used in each window.
 Every 30 seconds, SketchyBar updates the pill and any visible reset countdowns from the cache.
 It checks usage at most once every 15 minutes per Codex account and once every 15 minutes for all Claude accounts together.
 If a service rate-limits a request, SketchyBar waits at least an hour before checking that Codex account or the Claude batch again.
@@ -153,17 +153,17 @@ Usage turns yellow at 60% and red at 85%.
 
 Click the pill to open the account lists and Straw Net:
 
-- **Codex** lists Pi’s built-in login (`Pi login`) first, then the named `openai-codex` accounts in alphabetical order.
+- **Straw Net**, while a [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI server runs: a one-time remote pairing QR (valid ten minutes) for opening the GUI on a phone, made as the popup opens while Tailscale is connected, turning remote access on first if it is off; "Message the head tower…", which asks for the text in a dialog and sends it as the GUI's composer does; and "Open Straw Net".
+- **CC Switch · Claude** shows weekly usage and reset times from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later).
+  Click an account to switch to it, or open the ccswitch dashboard in Herdr.
+- **Pi Accounts · Codex** lists Pi’s built-in login (`Pi login`) first, then the named `openai-codex` accounts in alphabetical order.
   Click a row to move the ● to the new default.
   Existing sessions keep their accounts.
-  `↻` shows the time until reset and `–` marks a missing window.
+  `↻` shows the time until reset and `–` marks missing weekly usage.
+  The pill and popup show `5h` only when the account reports five-hour usage.
   The helper needs Bun, Pi on SketchyBar’s `PATH`, and `@narumitw/pi-accounts` in Pi’s npm directory.
   It checks each account with ChatGPT using its existing login.
   If the login expires, sign in again in Pi.
-
-- **Straw Net**, while a [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI server runs: a one-time remote pairing QR (valid ten minutes) for opening the GUI on a phone, made as the popup opens while Tailscale is connected, turning remote access on first if it is off; "Message the head tower…", which asks for the text in a dialog and sends it as the GUI's composer does; and "Open Straw Net".
-- **Claude** shows weekly usage and reset times from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later).
-  Click an account to switch to it, or open the ccswitch dashboard in Herdr.
 
 The popup opens from the cache and checks both account lists locally.
 Waking the Mac, reopening the popup and switching accounts leave the usage timers unchanged.

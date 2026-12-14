@@ -14,8 +14,6 @@ sketchybar --add item net right \
                  padding_left=0 \
                  icon="󰚩" \
                  icon.color="$SPACE_INACTIVE" \
-                 icon.font="$FONT:Bold:14.0" \
-                 label.font="$FONT:Regular:13.0" \
                  update_freq=30 \
                  updates=on \
                  icon.padding_left=10 \
