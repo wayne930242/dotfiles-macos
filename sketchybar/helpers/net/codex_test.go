@@ -37,6 +37,90 @@ func TestCodexDisplay(t *testing.T) {
 	}
 }
 
+func TestCodexReserveKeepsDisplayableUsage(t *testing.T) {
+	now := time.Unix(1900000000, 0)
+	at := now.Add(-codexEvery).UnixNano()
+	used := 27.0
+	previous := Codex{Checked: at, Accounts: []CodexAccount{{ID: "a", Active: true, Usage: &CodexUsage{
+		At: at, Five: &CodexWindow{Used: &used, Reset: now.Add(time.Second).Unix()}, Week: &CodexWindow{Used: &used},
+	}}}}
+	for _, wake := range []bool{false, true} {
+		next := Codex{Accounts: []CodexAccount{{ID: "a", Active: true}}}
+		if got := next.reserve(previous, wake, now); !reflect.DeepEqual(got, []string{"a"}) {
+			t.Fatalf("wake=%t: fetch %v", wake, got)
+		}
+		if got := PillOf(nil, nil, next, now).Label; got != "CX 1 · 5h 27% · 7d 27%" {
+			t.Errorf("wake=%t: reserve replaced numbers: %q", wake, got)
+		}
+		if got, _ := next.Accounts[0].label(nil, 8, now.Add(time.Second)); !strings.Contains(got, "5h    –") || !strings.Contains(got, "7d  27%") {
+			t.Errorf("wake=%t: reset during fetch: %q", wake, got)
+		}
+		if got := next.pill(now.Add(31 * time.Second)); strings.Contains(got, "%") {
+			t.Errorf("wake=%t: fetch made stale usage fresh: %q", wake, got)
+		}
+		if codexDue(next, now.Add(time.Second)) {
+			t.Errorf("wake=%t: outstanding request already due", wake)
+		}
+		switched := Codex{Accounts: []CodexAccount{{ID: "a"}, {ID: "b", Active: true}}}
+		if got := switched.reserve(next, false, now.Add(time.Second)); !reflect.DeepEqual(got, []string{"b"}) {
+			t.Fatalf("switch duplicated the request: %v", got)
+		}
+		before := switched.Accounts[0].problem(now)
+		switched.finish(at, Codex{})
+		if switched.Accounts[0].problem(now) != before {
+			t.Error("old reply overwrote the retained sample")
+		}
+		switched.finish(next.Checked, Codex{Accounts: []CodexAccount{{ID: "a", Active: true, Usage: &CodexUsage{Issue: "rate limited"}}}})
+		if switched.Accounts[0].problem(now) != "rate limited" || switched.pill(now.Add(time.Second)) != "CX 2 · updating…" {
+			t.Fatalf("reply lost its request or changed selection: %+v", switched)
+		}
+	}
+	stale := Codex{Accounts: []CodexAccount{{ID: "a", Active: true}}}
+	later := now.Add(time.Minute)
+	stale.reserve(previous, true, later)
+	if got := stale.pill(later); strings.Contains(got, "%") {
+		t.Fatalf("wake restored expired sample: %q", got)
+	}
+}
+
+func TestCodexWakeRetry(t *testing.T) {
+	now := time.Unix(1900000000, 0)
+	list := func() Codex {
+		return Codex{Accounts: []CodexAccount{{ID: "transient"}, {ID: "429"}, {ID: "login"}, {ID: "expired"}, {ID: "missing"}}}
+	}
+	result := Codex{Accounts: []CodexAccount{
+		{ID: "transient", Usage: &CodexUsage{Issue: "usage unavailable"}},
+		{ID: "429", Usage: &CodexUsage{Issue: "rate limited"}},
+		{ID: "login", Usage: &CodexUsage{Issue: "login rejected"}},
+		{ID: "expired", Issue: "expired"},
+	}}
+	wake := list()
+	wake.reserve(Codex{}, true, now)
+	if codexDue(wake, now.Add(time.Second)) {
+		t.Fatal("retried before a failure")
+	}
+	wake.finish(wake.Checked, result)
+	tick := now.Add(30 * time.Second)
+	if !codexDue(wake, tick) {
+		t.Error("transient wake failure missed the next tick")
+	}
+	retry := list()
+	if got := retry.reserve(wake, false, tick); !reflect.DeepEqual(got, []string{"transient", "missing"}) {
+		t.Fatalf("retry accounts: %v", got)
+	}
+	if codexDue(retry, tick.Add(time.Second)) {
+		t.Error("duplicate retry while in flight")
+	}
+	retry.finish(tick.UnixNano(), result)
+	if codexDue(retry, tick.Add(30*time.Second)) || !codexDue(retry, now.Add(codexEvery)) {
+		t.Fatal("second transient failure must follow the normal cooldown")
+	}
+	later := list()
+	if got := later.reserve(retry, false, now.Add(codexEvery)); !reflect.DeepEqual(got, []string{"429", "login", "expired"}) {
+		t.Fatalf("retry did not get its own cooldown: %v", got)
+	}
+}
+
 func TestCodexRefreshIsolation(t *testing.T) {
 	now := time.Unix(1900000000, 0)
 	first := Codex{Accounts: []CodexAccount{{ID: "a", Active: true}, {ID: "b"}, {ID: "expired", Issue: "expired"}}}
