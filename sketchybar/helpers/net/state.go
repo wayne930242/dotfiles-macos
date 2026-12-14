@@ -52,6 +52,26 @@ func lockCache(path string) (*os.File, error) {
 	return lock, nil
 }
 
+// Callers hold the provider lock; a reader sees either complete snapshot.
+func writeAccountCache(path string, value any) error {
+	tmp, err := os.CreateTemp(cacheDir, filepath.Base(path)+"-*")
+	if err != nil {
+		return fmt.Errorf("create account cache: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	err = json.NewEncoder(tmp).Encode(value)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		return fmt.Errorf("write account cache: %w", err)
+	}
+	return nil
+}
+
 func readState() State {
 	var s State
 	if b, err := os.ReadFile(cacheFile); err == nil {

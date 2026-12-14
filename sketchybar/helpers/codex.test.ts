@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { windows } from "./codex";
@@ -58,7 +58,7 @@ beforeEach(() => {
       if (id === 'team') return new Response('canary-limit', { status: 429 });
       if (id === 'bad') throw Error('canary-network');
       return Response.json({ extra: 'canary-body', rate_limit: {
-        primary_window: { limit_window_seconds: 604800, used_percent: 63 },
+        primary_window: { limit_window_seconds: 604800, used_percent: 63, reset_at: Math.floor(Date.now()/1000) + 7200 },
         secondary_window: { limit_window_seconds: 18000, used_percent: 24 },
       }});
     };
@@ -71,8 +71,13 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function run(...args: string[]) {
+  return invoke("", ...args);
+}
+
+function invoke(sender: string, ...args: string[]) {
   writeFileSync(log, "");
-  const result = Bun.spawnSync([net, ...args], { cwd: dir, env: {
+  const result = Bun.spawnSync([net, ...args], { cwd: dir, timeout: 12000, env: {
+    SENDER: sender,
     HOME: dir, PI_CODING_AGENT_DIR: agent, REAL_BUN: process.execPath,
     PATH: `${dir}/bin:${dir}/.local/bin:${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin`,
     CCSWITCH_BIN: join(dir, "bin/ccswitch"),
@@ -158,6 +163,85 @@ test("invalid, missing and expired credentials never fetch, and failure stays lo
   expect(unsupported.output).toContain("#8 · 7d 3%  │  CX · Pi accounts unavailable");
   expect(read(join(cache, "codex.json"))).not.toContain("active");
   expect(read(store)).toContain("canary-secret");
+}, 15000);
+
+test("a failed Pi list hides the old default but preserves samples, failures and limits", () => {
+  const original = read(store);
+  run("toggle");
+  const calls = read(join(dir, "calls"));
+  run("toggle");
+  save(store, { version: 2, providers: {} });
+  expect(run("toggle").output).toContain("CX · Pi accounts unavailable");
+  expect(read(join(cache, "codex.json"))).not.toContain("active");
+  run("toggle");
+  writeFileSync(store, original);
+  const recovered = run("toggle").output;
+  expect(recovered).toContain("CX 1 · 5h 24% · 7d 63%");
+  expect(recovered).toContain("label=team      rate limited");
+  expect(read(join(dir, "calls"))).toBe(calls);
+}, 15000);
+
+const batch = [
+  { num: "1", email: "a@x", active: true, usage: { seven_day: { utilization: 12 } } },
+  { num: "2", email: "b@x", active: false, usage: { seven_day: { utilization: 34, resets_at: "2099-01-01T00:00:00Z" } } },
+];
+
+function fakeClaude() {
+  save(join(dir, "batch"), batch);
+  writeFileSync(join(dir, "list"), "  1: a@x (active)\n  2: b@x\n");
+  script("ccswitch", `case "$1" in
+    --help) echo --json ;;
+    --list) cat "$HOME/list" ;;
+    --switch-to) [[ "$2" == 2 ]]; printf '  1: a@x\\n  2: b@x (active)\\n' > "$HOME/list" ;;
+    --json)
+      echo batch >> "$HOME/batches"
+      if [[ -e "$HOME/overlap" ]]; then
+        rm "$HOME/overlap"
+        SENDER=system_woke "$HOME/helpers/bin/net" event
+        "$HOME/helpers/bin/net" claude switch 2
+      fi
+      cat "$HOME/batch" ;;
+    *) exit 1 ;;
+  esac`);
+}
+
+test("overlapping wake, switch, popup, redraw and reload share one usage attempt", () => {
+  fakeClaude();
+  writeFileSync(join(dir, "overlap"), "");
+  expect(run("event").status).toBe(0);
+  expect(run("event").output).toContain("#2 · 7d 34%"); // The slower batch still said #1.
+  run("toggle");
+  const tick = run("event").output;
+  expect(tick).toMatch(/--set\nnet.row.codex.0\nlabel=Pi login .*↻/);
+  expect(tick).toMatch(/--set\nnet.row.claude.1\nlabel=b@x .*↻/);
+  expect(tick).not.toMatch(/--remove|--add|net.row.qr/);
+  run("toggle");
+  writeFileSync(join(dir, "list"), "  1: new@x\n  2: a@x\n  3: b@x (active)\n");
+  const moved = run("toggle").output;
+  expect(moved).toContain("#3 · 7d 34%");
+  expect(moved).toMatch(/label=new@x +usage unavailable/);
+  expect(moved).toMatch(/label=a@x +7d +12%/);
+  for (const sender of ["forced", "system_woke", "system_woke", "routine"]) expect(invoke(sender, "event").status).toBe(0);
+  expect(read(join(dir, "batches"))).toBe("batch\n");
+  expect(read(join(dir, "calls")).trim().split("\n").sort()).toEqual(["builtin", "personal", "team", "work"]);
+}, 25000);
+
+test("Claude failed batches wait 15 minutes and any rate limit holds the whole batch for an hour", () => {
+  fakeClaude();
+  const stamp = join(cache, "claude.fetched");
+  function elapsed(minutes: number) {
+    const when = new Date(Date.now() - minutes * 60000);
+    utimesSync(stamp, when, when);
+    invoke("system_woke", "event");
+    return read(join(dir, "batches")).trim().split("\n").length;
+  }
+  rmSync(join(dir, "batch"));
+  expect(run("event").status).not.toBe(0);
+  save(join(dir, "batch"), [...batch, { num: 3, email: "c@x", error: "usage: rate limited (429)" }]);
+  expect(elapsed(14)).toBe(1);
+  expect(elapsed(15)).toBe(2);
+  expect(elapsed(59)).toBe(2);
+  expect(elapsed(60)).toBe(3);
 }, 15000);
 
 test("usage belongs to the actual duration, including a weekly-only plan and a real zero", () => {

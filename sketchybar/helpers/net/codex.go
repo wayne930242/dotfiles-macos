@@ -5,23 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
 )
 
-const codexEvery = 5 * time.Minute
-
-type codexTrigger uint8
-
-const (
-	codexTick codexTrigger = iota
-	codexWake
-	codexClick // opening the popup or changing the default must not spend a wake retry
-)
+const listEvery = 5 * time.Minute // Pi's local default can change outside SketchyBar.
 
 var (
 	codexCache = filepath.Join(cacheDir, "codex.json")
@@ -34,6 +28,8 @@ type Codex struct {
 	Checked  int64          `json:"checked"`
 	Error    string         `json:"error,omitempty"`
 	Accounts []CodexAccount `json:"accounts"`
+	// Keep only the opaque ID and sample when a list fails or a login disappears.
+	Detached map[string]*CodexUsage `json:"detached,omitempty"`
 }
 
 type CodexAccount struct {
@@ -47,7 +43,6 @@ type CodexAccount struct {
 type CodexUsage struct {
 	At      int64        `json:"at"`                // age of the displayed sample
 	Pending int64        `json:"pending,omitempty"` // outstanding request, independent of At
-	Wake    bool         `json:"wake,omitempty"`    // this attempt was triggered by wake
 	Issue   string       `json:"issue,omitempty"`
 	Five    *CodexWindow `json:"five,omitempty"`
 	Week    *CodexWindow `json:"week,omitempty"`
@@ -67,24 +62,19 @@ func readCodex() Codex {
 	return cx
 }
 
-func (u CodexUsage) due(now time.Time, trigger codexTrigger) bool {
-	at := u.At
+func (u CodexUsage) due(now time.Time) bool {
 	if u.Pending != 0 {
-		at = u.Pending
-	} else if trigger == codexTick && u.Wake && u.Issue == "usage unavailable" {
-		// The network may not have been up yet. The retry itself is not a wake.
-		return true
+		return now.Sub(time.Unix(0, u.Pending)) >= usageEvery
 	}
-	age := now.Sub(time.Unix(0, at))
-	return age < 0 || age >= codexEvery
+	return now.Sub(time.Unix(0, u.At)) >= usageInterval(u.Issue == "rate limited")
 }
 
 func codexDue(cx Codex, now time.Time) bool {
-	if age := now.Sub(time.Unix(0, cx.Checked)); age < 0 || age >= codexEvery {
+	if age := now.Sub(time.Unix(0, cx.Checked)); age < 0 || age >= listEvery {
 		return true
 	}
 	for _, a := range cx.Accounts {
-		if a.Usage != nil && a.Usage.due(now, codexTick) {
+		if a.Usage != nil && a.Usage.due(now) {
 			return true
 		}
 	}
@@ -132,63 +122,57 @@ func updateCodex(change func(*Codex)) error {
 	defer lock.Close()
 	cx := readCodex()
 	change(&cx)
-	tmp, err := os.CreateTemp(cacheDir, "codex-*.json")
-	if err != nil {
-		return fmt.Errorf("codex cache: %w", err)
+	return writeAccountCache(codexCache, cx)
+}
+
+func (cx Codex) samples() map[string]*CodexUsage {
+	samples := make(map[string]*CodexUsage)
+	maps.Copy(samples, cx.Detached)
+	for _, a := range cx.Accounts {
+		if a.Usage != nil {
+			samples[a.ID] = a.Usage
+		}
 	}
-	defer os.Remove(tmp.Name())
-	err = json.NewEncoder(tmp).Encode(cx)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), codexCache)
-	}
-	if err != nil {
-		return fmt.Errorf("codex cache: %w", err)
-	}
-	return nil
+	return samples
 }
 
 // Carry forward only fresh usage for the same identity. Reserve each due
 // request before releasing the lock, including attempts that may later fail.
-func (cx *Codex) reserve(previous Codex, trigger codexTrigger, now time.Time) []string {
+func (cx *Codex) reserve(previous Codex, now time.Time) []string {
 	cx.Checked = now.UnixNano()
-	old := make(map[string]CodexAccount)
-	for _, a := range previous.Accounts {
-		old[a.ID] = a
-	}
+	cx.Detached = previous.samples()
 	var ids []string
-	for i, a := range cx.Accounts {
+	for i := range cx.Accounts {
+		a := &cx.Accounts[i]
 		if a.Issue != "" {
 			continue
 		}
-		prev := old[a.ID]
-		if trigger != codexWake && prev.Usage != nil && !prev.Usage.due(now, trigger) {
-			cx.Accounts[i].Usage = prev.Usage
+		a.Usage = cx.Detached[a.ID]
+		delete(cx.Detached, a.ID)
+		if a.Usage != nil && !a.Usage.due(now) {
 			continue
 		}
 		ids = append(ids, a.ID)
 		u := CodexUsage{At: cx.Checked, Issue: "updating…"}
-		if prev.problem(now) == "" {
-			u = *prev.Usage // retain the original sample time and window resets
+		if a.problem(now) == "" {
+			u = *a.Usage // retain the original sample time and window resets
 		}
-		u.Pending, u.Wake = cx.Checked, trigger == codexWake
-		cx.Accounts[i].Usage = &u
+		u.Pending = cx.Checked
+		a.Usage = &u
 	}
+	maps.DeleteFunc(cx.Detached, func(_ string, u *CodexUsage) bool { return u == nil || u.due(now) })
 	return ids
 }
 
-// Merge usage only, never an old account list or default. A newer wake,
-// removal, or login wins over a slow reply.
-func (cx *Codex) finish(at int64, result Codex) {
-	for i, a := range cx.Accounts {
-		if a.Usage == nil || a.Usage.Pending != at {
+// A slow reply can update its own sample, never the list or the default.
+func (cx *Codex) finish(at int64, result Codex, received time.Time) {
+	for id, u := range cx.samples() {
+		if u == nil || u.Pending != at {
 			continue
 		}
-		u := &CodexUsage{At: at, Wake: a.Usage.Wake, Issue: "usage unavailable"}
+		*u = CodexUsage{At: at, Issue: "usage unavailable"}
 		for _, r := range result.Accounts {
-			if r.ID != a.ID {
+			if r.ID != id {
 				continue
 			}
 			if r.Issue != "" {
@@ -198,17 +182,24 @@ func (cx *Codex) finish(at int64, result Codex) {
 			}
 			break
 		}
-		cx.Accounts[i].Usage = u
+		if u.Issue == "rate limited" {
+			u.At = max(at, received.UnixNano())
+		}
 	}
 }
 
-func refreshCodex(trigger codexTrigger, switchID string) error {
+func refreshCodex(switchID string) error {
 	var ids []string
 	var at int64
 	var problem error
+	var changed bool
 	err := updateCodex(func(cx *Codex) {
 		old := *cx
 		if switchID != "" {
+			// A crash after Pi writes must hide the old default without losing cooldowns.
+			if problem = writeAccountCache(codexCache, Codex{Detached: old.samples(), Error: "switching…"}); problem != nil {
+				return
+			}
 			*cx, problem = piAccounts("switch", switchID)
 		} else {
 			*cx, problem = piAccounts("list")
@@ -221,21 +212,24 @@ func refreshCodex(trigger codexTrigger, switchID string) error {
 		} else if cx.Error != "" {
 			problem = errors.New("Codex switch failed")
 		}
-		ids = cx.reserve(old, trigger, time.Now())
+		now := time.Now()
+		ids = cx.reserve(old, now)
 		at = cx.Checked
+		shown := old.current(now)
+		changed = switchID != "" || shown.Error != cx.Error || !reflect.DeepEqual(shown.Accounts, cx.Accounts)
 	})
 	if err != nil {
-		// A successful Pi write followed by a cache failure must not leave the old default on screen.
-		_ = os.Remove(codexCache)
-		sketchybar("--set", "net", "label=CX cache unavailable", "label.drawing=on")
+		redraw()
 		return err
 	}
-	redraw()
+	if changed {
+		redraw()
+	}
 	if len(ids) == 0 {
 		return problem
 	}
 	result, fetchErr := piAccounts("usage", ids...)
-	err = updateCodex(func(cx *Codex) { cx.finish(at, result) })
+	err = updateCodex(func(cx *Codex) { cx.finish(at, result, time.Now()) })
 	redraw()
 	return errors.Join(problem, fetchErr, err)
 }

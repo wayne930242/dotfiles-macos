@@ -10,24 +10,23 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
-// Claude Code accounts from ccswitch (github.com/wayne930242/cc-account-switcher): the active account's
-// 7-day usage on the pill, every account in the popup. Only a refresh touches the network: ccswitch --json
-// goes into the cache every 5 minutes, and the popup draws from the cache.
+// ccswitch --json checks every Claude account in one batch. Only --list is
+// needed to see a new selection, so a switch never has to wait for the batch.
 
 var (
 	claudeCache = filepath.Join(cacheDir, "claude.json")
-	// Touched on every refresh attempt, so a failing one waits its turn like a good one
+	// An empty stamp marks an attempt; a nonempty one marks a rate-limited result.
 	claudeStamp = filepath.Join(cacheDir, "claude.fetched")
 )
 
 const (
-	claudeEvery = 5 * time.Minute
-	usageWarn   = 60
-	usageHot    = 85
+	usageWarn = 60
+	usageHot  = 85
 )
 
 // text is a JSON string or number as text: ccswitch gives num as a string, and an error may be anything.
@@ -71,12 +70,16 @@ func (a Account) Status() string {
 	switch {
 	case strings.Contains(string(a.Error), "unauthorized"):
 		return "login"
-	case strings.Contains(string(a.Error), "rate limited"), a.TokenState == "refresh-rate-limited":
+	case a.limited():
 		return "limited"
 	case a.Error != "", a.Seven() < 0:
 		return "unavailable"
 	}
 	return "ok"
+}
+
+func (a Account) limited() bool {
+	return a.TokenState == "refresh-rate-limited" || strings.Contains(string(a.Error), "rate limited") || strings.Contains(string(a.Error), "429")
 }
 
 // Seven is the 7-day usage in whole percent, or -1 when it was not reported.
@@ -165,11 +168,30 @@ func readAccounts() []Account {
 	return accounts
 }
 
-// refreshClaude puts ccswitch --json into the cache. Without a ccswitch that has --json (1.3.0), the cache
-// goes, and the pill drops its Claude part; a failed fetch keeps the last good cache.
+func claudeDue() bool {
+	fi, err := os.Stat(claudeStamp)
+	return os.IsNotExist(err) || err == nil && time.Since(fi.ModTime()) >= usageInterval(fi.Size() != 0)
+}
+
+func reserveClaude() (bool, error) {
+	lock, err := lockCache(claudeCache)
+	if err != nil {
+		return false, fmt.Errorf("Claude lock: %w", err)
+	}
+	defer lock.Close()
+	if !claudeDue() {
+		return false, nil
+	}
+	if err := os.WriteFile(claudeStamp, nil, 0o600); err != nil {
+		return false, fmt.Errorf("record Claude attempt: %w", err)
+	}
+	return true, nil
+}
+
 func refreshClaude() error {
-	_ = os.MkdirAll(cacheDir, 0o700)
-	_ = os.WriteFile(claudeStamp, nil, 0o600)
+	if reserved, err := reserveClaude(); !reserved {
+		return err
+	}
 	cc, ok := findCcswitch()
 	if ok {
 		help, _ := exec.Command(cc, "--help").CombinedOutput()
@@ -182,69 +204,84 @@ func refreshClaude() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, cc, "--json").Output()
-	if err != nil {
-		return fmt.Errorf("ccswitch --json: %w", err)
-	}
 	var accounts []Account
-	if err := json.Unmarshal(out, &accounts); err != nil {
-		return fmt.Errorf("ccswitch --json: %w", err)
+	if parseErr := json.Unmarshal(out, &accounts); parseErr != nil || err != nil && !slices.ContainsFunc(accounts, Account.limited) {
+		return fmt.Errorf("ccswitch --json: %w", errors.Join(err, parseErr))
 	}
-	// A unique temporary file: the 30 s tick, an opening popup, and a switch may refresh at once
-	tmp, err := os.CreateTemp(cacheDir, "claude-*.json")
-	if err != nil {
-		return fmt.Errorf("write claude cache: %w", err)
-	}
-	_, werr := tmp.Write(out)
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write claude cache: %w", werr)
-	}
-	return os.Rename(tmp.Name(), claudeCache)
-}
-
-// claudeDue reports whether the last refresh attempt is older than claudeEvery.
-func claudeDue() bool {
-	fi, err := os.Stat(claudeStamp)
-	return err != nil || time.Since(fi.ModTime()) >= claudeEvery
+	_, err = syncClaude(cc, accounts)
+	return err
 }
 
 var listLine = regexp.MustCompile(`^ *([0-9]+): ([^ ]+?)( \(active\))?$`)
 
-// ListedAccounts is "num email active" per account from ccswitch --list, in the cache's form.
-func ListedAccounts(list string) []string {
-	var out []string
+func listedAccounts(list string) []Account {
+	var out []Account
 	for _, line := range strings.Split(list, "\n") {
 		if m := listLine.FindStringSubmatch(line); m != nil {
-			out = append(out, fmt.Sprintf("%s %s %t", m[1], m[2], m[3] != ""))
+			out = append(out, Account{Num: text(m[1]), Email: m[2], Active: m[3] != ""})
 		}
 	}
 	return out
 }
 
-func cachedAccounts(accounts []Account) []string {
-	var out []string
-	for _, a := range accounts {
-		out = append(out, fmt.Sprintf("%s %s %t", a.Num, a.Email, a.Active))
+// Numbers can change. Only an unambiguous email identifies a cached sample.
+func mergeClaude(list, samples []Account) {
+	byEmail := make(map[string]Account)
+	for _, a := range samples {
+		if _, duplicate := byEmail[a.Email]; duplicate || a.Email == "" {
+			byEmail[a.Email] = Account{}
+		} else {
+			byEmail[a.Email] = a
+		}
 	}
-	return out
+	counts := make(map[string]int)
+	for _, a := range list {
+		counts[a.Email]++
+	}
+	for i := range list {
+		a := &list[i]
+		sample := byEmail[a.Email]
+		if counts[a.Email] != 1 {
+			sample = Account{}
+		}
+		a.Usage, a.TokenState, a.Error = sample.Usage, sample.TokenState, sample.Error
+	}
 }
 
-// accountsMoved reports whether accounts were added, removed, or switched outside the pill since the
-// last refresh; ccswitch --list is local, so it spends no usage API call (it rate-limits).
-func accountsMoved() bool {
-	cc, ok := findCcswitch()
-	if !ok {
-		return false
-	}
-	out, err := exec.Command(cc, "--list").Output()
+// Read the local selection under the writer lock, even after a slow --json.
+// Never publish the batch's old account numbers over a switch.
+func syncClaude(cc string, batch []Account) (bool, error) {
+	lock, err := lockCache(claudeCache)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("Claude lock: %w", err)
 	}
-	listed := ListedAccounts(string(out))
-	return len(listed) > 0 && strings.Join(listed, "\n") != strings.Join(cachedAccounts(readAccounts()), "\n")
+	defer lock.Close()
+	if slices.ContainsFunc(batch, Account.limited) {
+		if err := os.WriteFile(claudeStamp, []byte("limited"), 0o600); err != nil {
+			return false, fmt.Errorf("record Claude limit: %w", err)
+		}
+	}
+	old := readAccounts()
+	out, err := exec.Command(cc, "--list").Output()
+	list := listedAccounts(string(out))
+	if err != nil || len(list) == 0 {
+		if batch == nil {
+			return false, nil
+		}
+		if old == nil {
+			return true, writeAccountCache(claudeCache, batch)
+		}
+		list = old
+	}
+	if batch == nil {
+		mergeClaude(list, old)
+		if slices.Equal(list, old) {
+			return false, nil
+		}
+	} else {
+		mergeClaude(list, batch)
+	}
+	return true, writeAccountCache(claudeCache, list)
 }
 
 var accountNum = regexp.MustCompile(`^[0-9]+$`)
@@ -259,10 +296,10 @@ func switchAccount(num string) error {
 		return errors.New("ccswitch not found")
 	}
 	sketchybar("--set", "net", "label=switching…", "label.drawing=on")
-	_ = exec.Command(cc, "--switch-to", num).Run()
-	err := refreshClaude()
+	switchErr := exec.Command(cc, "--switch-to", num).Run()
+	_, err := syncClaude(cc, nil)
 	redraw()
-	return err
+	return errors.Join(switchErr, err)
 }
 
 func openDashboard() error {

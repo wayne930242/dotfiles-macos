@@ -123,12 +123,9 @@ func TestPillOf(t *testing.T) {
 
 func TestListedAccounts(t *testing.T) {
 	list := "Accounts:\n  1: a@x.io\n  3: c@x.io (active)\n"
-	want := []string{"1 a@x.io false", "3 c@x.io true"}
-	if got := ListedAccounts(list); !reflect.DeepEqual(got, want) {
-		t.Fatalf("ListedAccounts = %v, want %v", got, want)
-	}
-	if got := cachedAccounts(accountsOf(t, `[{"num":"1","email":"a@x.io"},{"num":"3","email":"c@x.io","active":true}]`)); !reflect.DeepEqual(got, want) {
-		t.Fatalf("cachedAccounts = %v", got)
+	want := []Account{{Num: "1", Email: "a@x.io"}, {Num: "3", Email: "c@x.io", Active: true}}
+	if got := listedAccounts(list); !reflect.DeepEqual(got, want) {
+		t.Fatalf("listedAccounts = %v, want %v", got, want)
 	}
 }
 

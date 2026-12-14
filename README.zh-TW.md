@@ -144,7 +144,9 @@ brew services start borders
 
 `#8 · 7d 3%` 表示 Claude Code 目前用第 8 號帳號，7 天的額度已用掉 3%。
 `CX 1 · 5h 24% · 7d 63%` 表示 Pi 新對話預設用第 1 號 Codex 帳號，5 小時的額度已用掉 24%，7 天的額度已用掉 63%。
-膠囊每 30 秒重畫，每 5 分鐘和喚醒時查一次用量。
+SketchyBar 每 30 秒用快取更新膠囊和選單上的重置倒數。
+每個 Codex 帳號每 15 分鐘最多查一次用量，Claude 則每 15 分鐘最多查一次全部帳號。
+如果查詢次數受限，SketchyBar 至少等 1 小時才會再查該 Codex 帳號或整批 Claude 帳號。
 用量達 60% 時顯示黃色，達 85% 時顯示紅色。
 
 點開膠囊可以看帳號清單和 Straw Net：
@@ -159,7 +161,8 @@ brew services start borders
 - **Claude** 列出每個帳號的 7 天用量和重置倒數，資料來自 [ccswitch](https://github.com/wayne930242/cc-account-switcher) 的 `--json`（1.3.0 起支援）。
   點帳號就切換過去，點最後一列可以在 Herdr 開啟 ccswitch dashboard。
 
-選單打開時先顯示快取，再檢查兩份帳號清單有沒有變動。
+選單打開時先顯示快取，再從本機檢查兩份帳號清單有沒有變動。
+喚醒 Mac、重開選單或切換帳號，都不會提前查詢用量。
 
 有 agent 等你時，焦點視窗的邊框會變成橘色，按 `alt-w` 就會跳過去。
 

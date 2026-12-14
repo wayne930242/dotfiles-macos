@@ -6,8 +6,8 @@
 // focus color in step with it, and caches the rows and the head tower's key for the other commands:
 //
 //	toggle            open or close the pill's popup (the pill's click_script)
-//	event             the pill's script: redraws it every 30 s and refreshes usage every 5 minutes,
-//	                  and closes the popup when the mouse leaves it
+//	event             redraws from cache every 30 s, closes the popup when the mouse leaves it,
+//	                  and checks usage at most every 15 minutes (hourly after rate limits)
 //	tell              asks for a message in a dialog and sends it to the head tower
 //	caffeine toggle | off | on SECONDS
 //	                  turns caffeine off or on, for SECONDS or (0) until turned off
@@ -72,7 +72,7 @@ func run(args []string) error {
 		closePopup()
 		return caffeine(arg, arg2)
 	case cmd == "codex" && arg == "switch" && codexKey.MatchString(arg2):
-		return refreshCodex(codexClick, arg2)
+		return refreshCodex(arg2)
 	case cmd == "claude" && arg == "switch" && arg2 != "":
 		return switchAccount(arg2)
 	case cmd == "claude" && arg == "dashboard":
@@ -101,32 +101,38 @@ func event(sender string) error {
 		// A reload resets the pill to its hidden default with its popup closed
 		closePopup()
 	}
-	// The routine tick redraws the pill only: rebuilding an open popup every 30 s would flicker
 	c, err := colors()
 	if err != nil {
 		return err
 	}
-	updateBar(func() { drawPill(c) })
-	return refreshAccounts(sender == "system_woke", false)
+	updateBar(func() {
+		drawPill(c)
+		if popupOpen() {
+			drawCountdownsLocked(c, time.Now())
+		}
+	})
+	return refreshAccounts(sender == "system_woke" || sender == "forced", false)
 }
 
 // Never wait for ccswitch's network request before showing Pi's default, or vice versa.
-func refreshAccounts(wake, opening bool) error {
+func refreshAccounts(recheck, opening bool) error {
 	cx := make(chan error, 1)
-	if wake || opening || codexDue(readCodex(), time.Now()) {
-		trigger := codexTick
-		if wake {
-			trigger = codexWake
-		} else if opening {
-			trigger = codexClick
-		}
-		go func() { cx <- refreshCodex(trigger, "") }()
+	if recheck || opening || codexDue(readCodex(), time.Now()) {
+		go func() { cx <- refreshCodex("") }()
 	} else {
 		cx <- nil
 	}
 	var err error
-	if wake || !opening && claudeDue() || opening && accountsMoved() {
-		err = refreshClaude()
+	if recheck || opening {
+		if cc, ok := findCcswitch(); ok {
+			var changed bool
+			if changed, err = syncClaude(cc, nil); changed {
+				redraw()
+			}
+		}
+	}
+	if !opening && claudeDue() {
+		err = errors.Join(err, refreshClaude())
 		redraw()
 	}
 	return errors.Join(err, <-cx)

@@ -98,6 +98,31 @@ func redraw() {
 	})
 }
 
+func (cx Codex) nameWidth() int {
+	width := 8
+	for _, a := range cx.Accounts {
+		width = max(width, len(a.Name))
+	}
+	return width
+}
+
+// Rebuilding the popup on each tick flickers and replaces the QR row.
+func drawCountdownsLocked(c map[string]string, now time.Time) {
+	var args []string
+	cx := readCodex().current(now)
+	width := cx.nameWidth()
+	for i, a := range cx.Accounts {
+		label, tone := a.label(c, width, now)
+		args = append(args, "--set", fmt.Sprintf("net.row.codex.%d", i), "label="+label, "label.color="+tone)
+	}
+	for i, a := range readAccounts() {
+		args = append(args, "--set", fmt.Sprintf("net.row.claude.%d", i), "label="+AccountLabel(a, now))
+	}
+	if len(args) != 0 {
+		sketchybar(args...)
+	}
+}
+
 // Rebuild the popup in one SketchyBar call: Codex, Straw Net while online, then Claude.
 func drawPopupLocked(s State, c map[string]string) {
 	exe, err := os.Executable()
@@ -125,9 +150,8 @@ func drawPopupLocked(s State, c map[string]string) {
 	cx := readCodex().current(now)
 	heading("net.row.h.codex", "Codex")
 	add("net.row.h.default", "icon.drawing=off", "label=% used · ● default for new Pi sessions", "label.color="+c["SPACE_OCCUPIED"])
-	width, selected := 8, false
+	width, selected := cx.nameWidth(), false
 	for _, a := range cx.Accounts {
-		width = max(width, len(a.Name))
 		selected = selected || a.Active
 	}
 	if cx.Error != "" {

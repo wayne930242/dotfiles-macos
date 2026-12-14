@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+const usageEvery = 15 * time.Minute
+
+func usageInterval(limited bool) time.Duration {
+	if limited {
+		return time.Hour
+	}
+	return usageEvery
+}
+
 // Span is the time until a reset: "45s", "58m", "2h05m", "1d04h".
 func Span(d time.Duration) string {
 	s := int(d / time.Second)
@@ -24,7 +33,7 @@ func Span(d time.Duration) string {
 
 // A stale list must not put the default marker next to a cached account.
 func (cx Codex) current(now time.Time) Codex {
-	if age := now.Sub(time.Unix(0, cx.Checked)); len(cx.Accounts) > 0 && (age < 0 || age > codexEvery+30*time.Second) {
+	if age := now.Sub(time.Unix(0, cx.Checked)); len(cx.Accounts) > 0 && (age < 0 || age > listEvery+30*time.Second) {
 		return Codex{Error: "accounts stale"}
 	}
 	return cx
@@ -53,7 +62,7 @@ func (a CodexAccount) problem(now time.Time) string {
 		return a.Issue
 	case u == nil:
 		return "usage unavailable"
-	case now.UnixNano() < u.At || now.Sub(time.Unix(0, u.At)) > codexEvery+30*time.Second:
+	case now.UnixNano() < u.At || now.Sub(time.Unix(0, u.At)) > usageInterval(u.Issue == "rate limited")+30*time.Second:
 		return "usage stale"
 	case u.Issue != "":
 		return u.Issue

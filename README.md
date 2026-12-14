@@ -146,7 +146,9 @@ Every group is one pill with the same background and a neutral border; icons tak
 
 `#8 · 7d 3%` means the active Claude Code account is #8 and has used 3% of its weekly quota.
 `CX 1 · 5h 24% · 7d 63%` gives the number of the default Codex account for new Pi sessions and the share used in each window.
-The pill redraws every 30 seconds and checks usage every 5 minutes and on wake.
+Every 30 seconds, SketchyBar updates the pill and any visible reset countdowns from the cache.
+It checks usage at most once every 15 minutes per Codex account and once every 15 minutes for all Claude accounts together.
+If a service rate-limits a request, SketchyBar waits at least an hour before checking that Codex account or the Claude batch again.
 Usage turns yellow at 60% and red at 85%.
 
 Click the pill to open the account lists and Straw Net:
@@ -163,7 +165,8 @@ Click the pill to open the account lists and Straw Net:
 - **Claude** shows weekly usage and reset times from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later).
   Click an account to switch to it, or open the ccswitch dashboard in Herdr.
 
-The popup opens from the cache and checks both account lists for changes.
+The popup opens from the cache and checks both account lists locally.
+Waking the Mac, reopening the popup and switching accounts leave the usage timers unchanged.
 
 While an agent waits on you, the focused window's border turns orange, and `alt-w` jumps to it.
 
