@@ -29,7 +29,7 @@ cd ~/dotfiles-macos
 
 The install script will:
 1. Install Homebrew (if not present)
-2. Install AeroSpace, Hammerspoon, SketchyBar, JankyBorders, media-control, jq, Go, sketchybar-app-font, Neovim, and Yazi
+2. Install AeroSpace, Hammerspoon, SketchyBar, JankyBorders, jq, Go, sketchybar-app-font, Neovim, and Yazi
 3. Backup your existing configs to `~/.dotfiles-backup/`
 4. Create symlinks for SketchyBar, JankyBorders, Neovim, Ghostty, AeroSpace, tmux, Hammerspoon, and herdr
 5. Build the SketchyBar net helper (`sketchybar/helpers/bin/net`) and the wallpaper programs (`wallpaper/bin/wallgen` and `wallanim`, with `swiftc` from the Xcode Command Line Tools)
@@ -58,7 +58,6 @@ brew install --cask hammerspoon
 brew tap FelixKratz/formulae
 brew install sketchybar
 brew install borders
-brew install media-control  # For media widget
 brew install jq go          # SketchyBar plugins; the net helper is built with Go
 brew install --cask font-sketchybar-app-font  # App icons in the workspace pill
 brew install --cask ghostty
@@ -139,21 +138,32 @@ Workspaces 1–3 go to the secondary monitor when one is connected; letter works
 
 **Left:** Mode Indicator (service mode) | Workspaces, with an icon per app
 
-**Right of the notch:** Media (only while something plays)
-
-**Right:** Agent (Claude usage, caffeine, Straw Boss net) | Status (audio, battery, input; its popup holds CPU / memory, temperature, and network) | Calendar
+**Right:** Agent (Claude and Codex usage, Straw Net) | Status (audio, battery, input; its popup holds CPU / memory, temperature, and network) | Calendar
 
 Every group is one pill with the same background and a neutral border; icons take a color only to report a state (an agent waiting on you, a low battery, a muted mic). The status gear follows CPU use: yellow from 30%, peach from 60%, red from 85%.
 
 ### Agent pill
 
-One pill for the agents' machine: the active Claude Code account and its 7-day usage from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later; without it the pill shows a robot), yellow from 60% and red from 85%, with a coffee cup in front while `caffeinate` keeps the Mac awake. It redraws every 30 seconds and refreshes the usage every 5 minutes and on wake.
+`#8 · 7d 3%` means the active Claude Code account is #8 and has used 3% of its weekly quota.
+`CX 1 · 5h 24% · 7d 63%` gives the number of the default Codex account for new Pi sessions and the share used in each window.
+The pill redraws every 30 seconds and checks usage every 5 minutes and on wake.
+Usage turns yellow at 60% and red at 85%.
 
-Its popup has three parts:
+Click the pill to open the account lists and Straw Net:
+
+- **Codex** lists Pi’s built-in login (`Pi login`) first, then the named `openai-codex` accounts in alphabetical order.
+  Click a row to move the ● to the new default.
+  Existing sessions keep their accounts.
+  `↻` shows the time until reset and `–` marks a missing window.
+  The helper needs Bun, Pi on SketchyBar’s `PATH`, and `@narumitw/pi-accounts` in Pi’s npm directory.
+  It checks each account with ChatGPT using its existing login.
+  If the login expires, sign in again in Pi.
 
 - **Straw Net**, while a [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI server runs: a one-time remote pairing QR (valid ten minutes) for opening the GUI on a phone, made as the popup opens while Tailscale is connected, turning remote access on first if it is off; "Message the head tower…", which asks for the text in a dialog and sends it as the GUI's composer does; and "Open Straw Net".
-- **Caffeine**: whether it is on and how long it has left; click it to turn it on until turned off, or off. Turning it off ends every `caffeinate` of yours, an agent's too. "Keep awake 1 hour", "3 hours", and "until turned off" start a `caffeinate -dims` that replaces the one the pill started before; agents' keep running. Below it, how long until the Mac sleeps on idle on the current power source, and what else keeps it awake (such as `coreaudiod` while audio plays).
-- **Claude**: every account's 7-day usage with the time until it resets; click an account to switch to it, or open the ccswitch dashboard in Herdr. When an account was added, removed, or switched outside the pill since the last refresh, opening the popup refreshes it.
+- **Claude** shows weekly usage and reset times from [ccswitch](https://github.com/wayne930242/cc-account-switcher) `--json` (1.3.0 or later).
+  Click an account to switch to it, or open the ccswitch dashboard in Herdr.
+
+The popup opens from the cache and checks both account lists for changes.
 
 While an agent waits on you, the focused window's border turns orange, and `alt-w` jumps to it.
 
@@ -199,10 +209,11 @@ SketchyBar and JankyBorders load their colors from `themes/<name>.sh`; set `THEM
 for t in tests/*.sh; do bash "$t"; done
 ```
 
-The net helper has Go unit tests:
+The Codex test uses the installed Pi packages with temporary accounts and offline usage responses.
 
 ```bash
-(cd sketchybar/helpers/net && go test ./...)
+go -C sketchybar/helpers/net test ./...
+bun test sketchybar/helpers/codex.test.ts
 ```
 
 ## License

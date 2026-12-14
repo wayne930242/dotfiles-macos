@@ -113,9 +113,6 @@ func Count(rows []Row) Counts {
 const (
 	glyphRobot     = "\U000f06a9"
 	glyphClaude    = "\U000f09d1"
-	glyphCoffee    = "\U000f0176"
-	glyphTimer     = "\U000f0150"
-	glyphSleep     = "\U000f04b2"
 	glyphMessage   = "\U000f0369"
 	glyphOpen      = "\U000f03cc"
 	glyphQR        = "\U000f0432"

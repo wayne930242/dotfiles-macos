@@ -39,8 +39,8 @@ sketchybar --bar "${bar[@]}"
 
 # The built-in display's notch hides whatever is drawn under it, and left and right items
 # ignore it. plugins/notch.sh measures it (its size in points follows the display scaling)
-# for notch_width, which places e items right of the notch, and records where the notch
-# starts, so plugins/aerospace.sh drops workspace app icons before the left side reaches it.
+# for notch_width and records where the notch starts, so plugins/aerospace.sh drops
+# workspace app icons before the left side reaches it.
 sketchybar --add item notch left \
            --set notch drawing=off updates=on script="$PLUGIN_DIR/notch.sh" \
            --subscribe notch display_change system_woke
@@ -94,14 +94,12 @@ source "$ITEM_DIR/volume.sh"
 source "$ITEM_DIR/battery.sh"
 source "$ITEM_DIR/input.sh"
 source "$ITEM_DIR/status.sh"
-# Left of the status pill: Claude usage, caffeine, and the Straw Boss net in one pill
+# Left of the status pill: Claude and Codex usage, with Straw Net in the popup
 source "$ITEM_DIR/net.sh"
 # In the status pill's popup
 source "$ITEM_DIR/system_stats.sh"
 source "$ITEM_DIR/temperature.sh"
 source "$ITEM_DIR/network.sh"
-# Right of the notch, growing away from it; shown only while something plays
-source "$ITEM_DIR/media.sh"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # FINALIZE

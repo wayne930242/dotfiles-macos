@@ -3,12 +3,8 @@
 # shellcheck disable=SC1091
 source "$CONFIG_DIR/colors.sh"
 
-# The agent pill, drawn by helpers/bin/net (built by install.sh): the active Claude Code account
-# and its 7-day usage from ccswitch (github.com/wayne930242/cc-account-switcher, 1.3.0 or later
-# for --json), with a coffee cup while caffeine keeps the Mac awake. Its script redraws it every
-# 30 s and refreshes the usage every 5 minutes. A click opens the popup: the remote QR (while
-# Tailscale is up), a message to the head tower, and the GUI while a Straw Boss GUI server runs;
-# caffeine on or off and when the Mac sleeps; every Claude account, clicking one to switch to it.
+# helpers/bin/net (built by install.sh) redraws the pill every 30 s from cached usage.
+# Claude's number is the active ccswitch account. CX is Pi's default for new sessions.
 NET="$CONFIG_DIR/helpers/bin/net"
 
 # padding_left=0: two items' paddings put 8 pt between them, while the status bracket ends
@@ -18,6 +14,8 @@ sketchybar --add item net right \
                  padding_left=0 \
                  icon="󰚩" \
                  icon.color="$SPACE_INACTIVE" \
+                 icon.font="$FONT:Bold:14.0" \
+                 label.font="$FONT:Regular:13.0" \
                  update_freq=30 \
                  updates=on \
                  icon.padding_left=10 \

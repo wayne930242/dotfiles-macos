@@ -1,17 +1,17 @@
-// Command net draws the agent pill in SketchyBar: Claude's active account and its 7-day usage
-// (from ccswitch), whether caffeine keeps the Mac awake, and a popup for the Straw Boss net
-// (the remote QR, a message to the head tower, the GUI), caffeine and sleep, and Claude's accounts.
+// Command net draws the agent pill in SketchyBar: usage for the active Claude account
+// and the Codex default for new Pi sessions, with account lists and Straw Net in the popup.
 //
 // `net feed` runs under launchd: it follows the net that the Straw Boss GUI server streams
 // over SSE (its port and token are in ~/.pi/agent/straw-boss/gui.json), keeps the JankyBorders
 // focus color in step with it, and caches the rows and the head tower's key for the other commands:
 //
 //	toggle            open or close the pill's popup (the pill's click_script)
-//	event             the pill's script: redraws it every 30 s and refreshes Claude every 5 minutes,
+//	event             the pill's script: redraws it every 30 s and refreshes usage every 5 minutes,
 //	                  and closes the popup when the mouse leaves it
 //	tell              asks for a message in a dialog and sends it to the head tower
 //	caffeine toggle | off | on SECONDS
 //	                  turns caffeine off or on, for SECONDS or (0) until turned off
+//	codex switch ID   sets the Codex default for new Pi sessions
 //	claude switch N   switches Claude Code to account N
 //	claude dashboard  opens ccswitch's dashboard in Herdr
 //	jump KEY          focuses the unit's Herdr pane in its Ghostty window
@@ -20,11 +20,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Homebrew's bin directories hold herdr, aerospace, sketchybar, and borders; AeroSpace's
@@ -69,6 +71,8 @@ func run(args []string) error {
 	case cmd == "caffeine":
 		closePopup()
 		return caffeine(arg, arg2)
+	case cmd == "codex" && arg == "switch" && codexKey.MatchString(arg2):
+		return refreshCodex(false, arg2)
 	case cmd == "claude" && arg == "switch" && arg2 != "":
 		return switchAccount(arg2)
 	case cmd == "claude" && arg == "dashboard":
@@ -81,7 +85,7 @@ func run(args []string) error {
 		closePopup()
 		return openGUI(arg)
 	}
-	return fmt.Errorf("usage: net feed | toggle | event | tell | caffeine toggle|off|on SECONDS | claude switch N|dashboard | jump KEY | next | gui [KEY]")
+	return fmt.Errorf("usage: net feed | toggle | event | tell | caffeine toggle|off|on SECONDS | codex switch ID | claude switch N|dashboard | jump KEY | next | gui [KEY]")
 }
 
 func event(sender string) error {
@@ -94,10 +98,6 @@ func event(sender string) error {
 	case "forced":
 		// A reload resets the pill to its hidden default with its popup closed
 		closePopup()
-	case "system_woke":
-		err := refreshClaude()
-		redraw()
-		return err
 	}
 	// The routine tick redraws the pill only: rebuilding an open popup every 30 s would flicker
 	c, err := colors()
@@ -105,9 +105,21 @@ func event(sender string) error {
 		return err
 	}
 	drawPill(c)
-	if claudeDue() {
-		err = refreshClaude()
-		drawPill(c)
+	return refreshAccounts(sender == "system_woke", false)
+}
+
+// Never wait for ccswitch's network request before showing Pi's default, or vice versa.
+func refreshAccounts(wake, opening bool) error {
+	cx := make(chan error, 1)
+	if wake || opening || codexDue(readCodex(), time.Now()) {
+		go func() { cx <- refreshCodex(wake, "") }()
+	} else {
+		cx <- nil
 	}
-	return err
+	var err error
+	if wake || !opening && claudeDue() || opening && accountsMoved() {
+		err = refreshClaude()
+		redraw()
+	}
+	return errors.Join(err, <-cx)
 }

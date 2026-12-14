@@ -27,7 +27,7 @@ cd ~/dotfiles-macos
 
 安裝腳本會自動：
 1. 安裝 Homebrew（如未安裝）
-2. 安裝 AeroSpace、Hammerspoon、SketchyBar、JankyBorders、media-control、jq、Go、sketchybar-app-font、Neovim 與 Yazi
+2. 安裝 AeroSpace、Hammerspoon、SketchyBar、JankyBorders、jq、Go、sketchybar-app-font、Neovim 與 Yazi
 3. 備份現有設定至 `~/.dotfiles-backup/`
 4. 建立 SketchyBar、JankyBorders、Neovim、Ghostty、AeroSpace、tmux、Hammerspoon 與 herdr 的 symlinks
 5. 編譯 SketchyBar 的 net 輔助程式（`sketchybar/helpers/bin/net`）與桌布程式（`wallpaper/bin/wallgen`、`wallanim`，用 Xcode Command Line Tools 的 `swiftc`）
@@ -56,7 +56,6 @@ brew install --cask hammerspoon
 brew tap FelixKratz/formulae
 brew install sketchybar
 brew install borders
-brew install media-control  # 媒體小工具需要
 brew install jq go          # SketchyBar 外掛需要 jq；net 輔助程式用 Go 編譯
 brew install --cask font-sketchybar-app-font  # 工作區膠囊裡的 app 圖示
 brew install --cask ghostty
@@ -137,21 +136,30 @@ brew services start borders
 
 **左側：** 模式指示（service mode）| 工作區（每個 app 一個圖示）
 
-**瀏海右側：** 媒體（只在播放時出現）
-
-**右側：** Agent（Claude 用量、咖啡因、Straw Boss net）| 狀態（音訊、電池、輸入法；點開可看 CPU／記憶體、溫度與網路）| 日曆
+**右側：** Agent（Claude 和 Codex 用量、Straw Net）| 狀態（音訊、電池、輸入法；點開可看 CPU／記憶體、溫度與網路）| 日曆
 
 每一組都是同一種膠囊：同樣的底色、中性的邊框。圖示只有在回報狀態時才換顏色，例如有 agent 等你、電量低、麥克風靜音。狀態膠囊的齒輪依 CPU 使用率變色：30% 起黃色、60% 起橘色、85% 起紅色。
 
 ### Agent 膠囊
 
-一顆膠囊管 agent 這台機器：目前的 Claude Code 帳號與它的 7 天用量，資料來自 [ccswitch](https://github.com/wayne930242/cc-account-switcher) 的 `--json`（1.3.0 起才有，沒有的話膠囊只顯示機器人圖示），60% 起黃色，85% 起紅色；`caffeinate` 讓 Mac 保持清醒時，前面會多一個咖啡杯。膠囊每 30 秒重畫，每 5 分鐘與喚醒時更新用量。
+`#8 · 7d 3%` 表示 Claude Code 目前用第 8 號帳號，7 天的額度已用掉 3%。
+`CX 1 · 5h 24% · 7d 63%` 表示 Pi 新對話預設用第 1 號 Codex 帳號，5 小時的額度已用掉 24%，7 天的額度已用掉 63%。
+膠囊每 30 秒重畫，每 5 分鐘和喚醒時查一次用量。
+用量達 60% 時顯示黃色，達 85% 時顯示紅色。
 
-點開分三段：
+點開膠囊可以看帳號清單和 Straw Net：
+
+- **Codex** 第一列是 Pi 內建登入（`Pi login`），下面依名稱排列 `openai-codex` 帳號。
+  點選帳號，● 就會移到新的預設帳號，已開啟的對話繼續用原來的帳號。
+  `↻` 後面是距離額度重置還有多久，`–` 表示查不到該時段的用量。
+  SketchyBar 的 `PATH` 要找得到 Bun 和 Pi，Pi 的 npm 目錄裡要有 `@narumitw/pi-accounts`。
+  輔助程式用各帳號現有的登入資料向 ChatGPT 查詢用量，登入過期時要回 Pi 重新登入。
 
 - **Straw Net**，只在 [Straw Boss](https://github.com/wayne930242/pi-straw-boss) GUI 伺服器在跑時出現：一次性的 remote 配對 QR code（十分鐘內有效），Tailscale 已連線時一點開就產生，用手機掃描就能開 GUI，remote access 沒開的話會先打開；「Message the head tower…」會跳出輸入框，把你打的字照 GUI 輸入框的方式送給 head tower；以及「Open Straw Net」。
-- **Caffeine**：咖啡因有沒有開、還剩多久；點它切換，關著時會開到手動關掉為止，開著時會關掉。關掉會結束你所有的 `caffeinate`，agent 開的也一起關。「Keep awake 1 hour」「3 hours」「until turned off」會開一個新的 `caffeinate -dims`，取代膠囊之前開的那個；agent 開的不受影響。下面兩列是依目前電源還要閒置多久才會睡眠，以及還有什麼讓電腦保持清醒（例如播放聲音時的 `coreaudiod`）。
-- **Claude**：每個帳號的 7 天用量和重置倒數，點帳號就切換過去，最後一列可以在 Herdr 打開 ccswitch dashboard。上次更新後若有新增、移除帳號，或在膠囊以外切換了帳號，點開時會先照快取顯示，再立刻更新一次。
+- **Claude** 列出每個帳號的 7 天用量和重置倒數，資料來自 [ccswitch](https://github.com/wayne930242/cc-account-switcher) 的 `--json`（1.3.0 起支援）。
+  點帳號就切換過去，點最後一列可以在 Herdr 開啟 ccswitch dashboard。
+
+選單打開時先顯示快取，再檢查兩份帳號清單有沒有變動。
 
 有 agent 等你時，焦點視窗的邊框會變成橘色，按 `alt-w` 就會跳過去。
 
@@ -197,10 +205,11 @@ SketchyBar 與 JankyBorders 的顏色來自 `themes/<名稱>.sh`，切換時改 
 for t in tests/*.sh; do bash "$t"; done
 ```
 
-net 輔助程式有 Go 單元測試：
+Codex 測試使用本機安裝的 Pi 套件，帳號放在暫存目錄，用量查詢離線測試。
 
 ```bash
-(cd sketchybar/helpers/net && go test ./...)
+go -C sketchybar/helpers/net test ./...
+bun test sketchybar/helpers/codex.test.ts
 ```
 
 ## 授權

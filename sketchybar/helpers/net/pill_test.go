@@ -46,18 +46,6 @@ func TestParseCaffeine(t *testing.T) {
 	}
 }
 
-func TestParsePower(t *testing.T) {
-	settings := " disksleep            10\n sleep                0 (sleep prevented by coreaudiod, coreaudiod, caffeinate, powerd)\n displaysleep         10 (display sleep prevented by caffeinate)\n"
-	got := ParsePower(settings, "Now drawing from 'AC Power'\n", 12)
-	want := Power{SleepMin: 0, OnAC: true, Idle: 12, Holders: []string{"coreaudiod"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ParsePower = %+v, want %+v", got, want)
-	}
-	if p := ParsePower(" sleep                1\n", "Now drawing from 'Battery Power'\n", 0); p.SleepMin != 1 || p.OnAC || p.Holders != nil {
-		t.Fatalf("battery: %+v", p)
-	}
-}
-
 func TestSpan(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		0: "now", 45 * time.Second: "45s", 58 * time.Minute: "58m",
@@ -65,39 +53,6 @@ func TestSpan(t *testing.T) {
 	} {
 		if got := Span(d); got != want {
 			t.Errorf("Span(%v) = %q, want %q", d, got, want)
-		}
-	}
-}
-
-func TestSleepLabel(t *testing.T) {
-	battery := Power{SleepMin: 5, Idle: 60}
-	tests := []struct {
-		name string
-		c    Caffeine
-		p    Power
-		want string
-	}{
-		{"idle on battery", Caffeine{}, battery, "Sleep: after 4m idle on battery"},
-		{"never on AC", Caffeine{On: true, Left: time.Hour}, Power{OnAC: true}, "Sleep: never on idle on AC"},
-		{"unlimited caffeine", Caffeine{On: true, Unlimited: true}, battery, "Sleep: not while caffeine is on"},
-		{"timed caffeine", Caffeine{On: true, Left: 90 * time.Minute}, battery, "Sleep: in 1h35m at the earliest on battery"},
-	}
-	for _, tt := range tests {
-		if got := SleepLabel(tt.c, tt.p); got != tt.want {
-			t.Errorf("%s: SleepLabel = %q, want %q", tt.name, got, tt.want)
-		}
-	}
-	if got := HoldersLabel(Power{Holders: []string{"coreaudiod", "Zoom"}}); got != "Also kept awake by coreaudiod, Zoom" {
-		t.Errorf("HoldersLabel = %q", got)
-	}
-	if got := HoldersLabel(Power{}); got != "" {
-		t.Errorf("HoldersLabel without holders = %q", got)
-	}
-	for c, want := range map[*Caffeine]string{
-		{}: "Off", {On: true, Unlimited: true}: "On · until turned off", {On: true, Left: time.Hour}: "On · 1h00m left",
-	} {
-		if got := CaffeineLabel(*c); got != want {
-			t.Errorf("CaffeineLabel(%+v) = %q, want %q", *c, got, want)
 		}
 	}
 }
@@ -148,19 +103,19 @@ func TestPillOf(t *testing.T) {
 	tests := []struct {
 		name     string
 		accounts []Account
-		caf      Caffeine
 		want     Pill
 	}{
-		{"nothing", nil, Caffeine{}, Pill{glyphRobot, "s", "", "l"}},
-		{"caffeine only", nil, Caffeine{On: true}, Pill{glyphRobot, "s", glyphCoffee, "l"}},
-		{"claude", a, Caffeine{}, Pill{glyphClaude, "i", "3 · 7d 58%", "l"}},
-		{"claude and caffeine", a, Caffeine{On: true, Unlimited: true}, Pill{glyphClaude, "i", glyphCoffee + "  3 · 7d 58%", "l"}},
-		{"hot", accountsOf(t, `[{"num":"1","active":true,"usage":{"seven_day":{"utilization":90}}}]`), Caffeine{}, Pill{glyphClaude, "r", "1 · 7d 90%", "l"}},
-		{"login", accountsOf(t, `[{"num":"2","active":true,"token_state":"relogin"}]`), Caffeine{}, Pill{glyphClaude, "r", "2 · !", "r"}},
-		{"no active", a[:2], Caffeine{}, Pill{glyphClaude, "r", "- · !", "r"}},
+		{"nothing", nil, Pill{glyphRobot, "s", "", "l"}},
+		{"claude", a, Pill{glyphClaude, "i", "#3 · 7d 58%", "l"}},
+		{"hot", accountsOf(t, `[{"num":"1","active":true,"usage":{"seven_day":{"utilization":90}}}]`), Pill{glyphClaude, "r", "#1 · 7d 90%", "l"}},
+		{"login", accountsOf(t, `[{"num":"2","active":true,"token_state":"relogin"}]`), Pill{glyphClaude, "r", "#2 · !", "r"}},
+		{"no active", a[:2], Pill{glyphClaude, "r", "- · !", "r"}},
+		{"no week", accountsOf(t, `[{"num":4,"active":true,"usage":{}}]`), Pill{glyphClaude, "y", "#4 · 7d ?", "y"}},
+		{"no percent", accountsOf(t, `[{"num":4,"active":true,"usage":{"seven_day":{}}}]`), Pill{glyphClaude, "y", "#4 · 7d ?", "y"}},
+		{"actual zero", accountsOf(t, `[{"num":4,"active":true,"usage":{"seven_day":{"utilization":0}}}]`), Pill{glyphClaude, "i", "#4 · 7d 0%", "l"}},
 	}
 	for _, tt := range tests {
-		if got := PillOf(c, tt.accounts, tt.caf); got != tt.want {
+		if got := PillOf(c, tt.accounts, Codex{}, time.Now()); got != tt.want {
 			t.Errorf("%s: PillOf = %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
@@ -192,7 +147,7 @@ func TestPopupOpenAs(t *testing.T) {
 	}
 }
 
-// The pill's PID file may name a reused PID: only a caffeinate is killed.
+// The CLI's PID file may name a reused PID: only a caffeinate is killed.
 func TestStopOwnCaffeineSparesOthers(t *testing.T) {
 	old := caffeinePID
 	caffeinePID = filepath.Join(t.TempDir(), "caffeine.pid")

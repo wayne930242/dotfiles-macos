@@ -55,8 +55,8 @@ type Account struct {
 	Error      text   `json:"error"`
 	Usage      *struct {
 		SevenDay *struct {
-			Utilization float64 `json:"utilization"`
-			ResetsAt    string  `json:"resets_at"`
+			Utilization *float64 `json:"utilization"`
+			ResetsAt    string   `json:"resets_at"`
 		} `json:"seven_day"`
 	} `json:"usage"`
 }
@@ -73,18 +73,22 @@ func (a Account) Status() string {
 		return "login"
 	case strings.Contains(string(a.Error), "rate limited"), a.TokenState == "refresh-rate-limited":
 		return "limited"
-	case a.Error != "", a.Usage == nil:
+	case a.Error != "", a.Seven() < 0:
 		return "unavailable"
 	}
 	return "ok"
 }
 
-// Seven is the 7-day usage in whole percent; Anthropic dropped the 5-hour window (2026-11).
+// Seven is the 7-day usage in whole percent, or -1 when it was not reported.
 func (a Account) Seven() int {
 	if a.Usage == nil || a.Usage.SevenDay == nil {
-		return 0
+		return -1
 	}
-	return int(a.Usage.SevenDay.Utilization)
+	pct := a.Usage.SevenDay.Utilization
+	if pct == nil || *pct < 0 || *pct > 100 {
+		return -1
+	}
+	return int(*pct)
 }
 
 func (a Account) ResetsIn(now time.Time) string {

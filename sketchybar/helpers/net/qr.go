@@ -115,19 +115,16 @@ func qrProps(c map[string]string) []string {
 	return nil
 }
 
-var qrSide int
-
-// QRSide is the drawn QR's side in points: half its pixels.
+// QRSide is the current QR's side in points: half its pixels. Independent
+// refreshes can redraw the popup concurrently, or after a new pairing.
 func QRSide() int {
-	if qrSide == 0 {
-		if f, err := os.Open(qrFile); err == nil {
-			if cfg, err := png.DecodeConfig(f); err == nil {
-				qrSide = cfg.Width / 2
-			}
-			f.Close()
+	if f, err := os.Open(qrFile); err == nil {
+		defer f.Close()
+		if cfg, err := png.DecodeConfig(f); err == nil {
+			return cfg.Width / 2
 		}
 	}
-	return qrSide
+	return 0
 }
 
 // makeQR fetches a fresh pairing QR into the QR row of the popup opening that nonce names, or the reason it failed.

@@ -57,7 +57,7 @@ export RED_BG=0xcc$MOCHA_SURFACE0
 export BLUE_BG=0xcc$MOCHA_SURFACE0
 export PURPLE_BG=0xcc$MOCHA_SURFACE0
 
-# Pills: every group in the bar (workspaces, net, status, calendar, media) shares one
+# Pills: every group in the bar (workspaces, net, status, calendar) shares one
 # background and a neutral border, so the two sides read alike; color is kept for icons
 # that report a state (a waiting agent, a low battery, a muted mic)
 export PILL_BACKGROUND=0xcc$MOCHA_SURFACE0

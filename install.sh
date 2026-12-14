@@ -54,7 +54,6 @@ install_deps() {
     brew install --cask hammerspoon 2>/dev/null || echo "   Hammerspoon already installed or skipped"
     brew install sketchybar 2>/dev/null || echo "   SketchyBar already installed or skipped"
     brew install borders 2>/dev/null || echo "   Borders already installed or skipped"
-    brew install media-control 2>/dev/null || echo "   media-control already installed or skipped"
     brew install jq 2>/dev/null || echo "   jq already installed or skipped"
     brew install go 2>/dev/null || echo "   Go already installed or skipped"
     brew install --cask font-sketchybar-app-font 2>/dev/null || echo "   sketchybar-app-font already installed or skipped"

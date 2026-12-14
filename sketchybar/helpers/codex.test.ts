@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { windows } from "./codex";
 
 // Run the real click path from outside the checkout. Only the package code is
 // linked from the installation; both stores, the bar and HTTP are private fixtures.
@@ -45,7 +46,7 @@ beforeEach(() => {
   save(join(cache, "claude.json"), [{ num: 8, active: true, usage: { seven_day: { utilization: 3 } } }]);
   script("sketchybar", 'printf "%s\\n" "$@" >> "$HOME/bar"');
   for (const name of ["ccswitch", "pmset", "ioreg"]) script(name, "exit 1");
-  script("bun", 'exec "$REAL_BUN" --preload "$HOME/offline.ts" "$@"');
+  script("bun", 'printf "%s\\n" "$@" >> "$HOME/argv"\n"$REAL_BUN" --preload "$HOME/offline.ts" "$@" | tee -a "$HOME/projection"');
   writeFileSync(join(dir, "offline.ts"), `
     import { appendFileSync } from 'node:fs';
     globalThis.fetch = async (url, init) => {
@@ -54,6 +55,8 @@ beforeEach(() => {
       if (url !== 'https://chatgpt.com/backend-api/wham/usage' || init.redirect !== 'error' ||
           headers.get('Authorization') !== 'Bearer canary-' + id) throw Error('canary-request');
       appendFileSync(process.env.HOME + '/calls', id + '\\n');
+      if (id === 'team') return new Response('canary-limit', { status: 429 });
+      if (id === 'bad') throw Error('canary-network');
       return Response.json({ extra: 'canary-body', rate_limit: {
         primary_window: { limit_window_seconds: 604800, used_percent: 63 },
         secondary_window: { limit_window_seconds: 18000, used_percent: 24 },
@@ -75,10 +78,8 @@ function run(...args: string[]) {
     CCSWITCH_BIN: join(dir, "bin/ccswitch"),
   }});
   const output = read(log);
-  const projection = [output, result.stdout, result.stderr, ...["codex.json"].map(file => {
-    const path = join(cache, file);
-    return existsSync(path) ? read(path) : "";
-  })].join("\n");
+  const projection = [output, result.stdout, result.stderr, ...[join(cache, "codex.json"), join(dir, "argv"), join(dir, "projection")]
+    .map(path => existsSync(path) ? read(path) : "")].join("\n");
   expect(projection).not.toMatch(/canary-|tenant-|access|refresh_token|accountId/);
   return { output, status: result.exitCode };
 }
@@ -89,6 +90,11 @@ test("Codex popup uses Pi's default for new sessions and preserves the other set
   expect(output).toContain("% used · ● default for new Pi sessions");
   expect(output).toContain("label=#8 · 7d 3%  │  CX 1 · 5h 24% · 7d 63%");
   expect(output).not.toMatch(/Caffeine|Keep awake|net.row.sleep/);
+  expect(output).toContain("label=team      rate limited");
+  expect(output).toContain("label=Pi login  5h  24%");
+  expect(output).toContain("label.color=YELLOW");
+  expect(output).toContain(" claude switch 8");
+  expect(output).toContain(" claude dashboard");
   expect(read(store)).toBe(original);
   expect(read(auth)).toBe(login);
   expect(statSync(join(cache, "codex.json")).mode & 0o777).toBe(0o600);
@@ -103,5 +109,65 @@ test("Codex popup uses Pi's default for new sessions and preserves the other set
   expect(run("codex", "switch", ids[0]).status).toBe(0);
   expect(JSON.parse(read(store))).toEqual(JSON.parse(original));
   expect(read(auth)).toBe(login);
+  run("toggle"); // close, then reopen after changing the default in Pi
+  save(store, expected);
+  expect(run("toggle").output).toContain("CX 4 · 5h 24% · 7d 63%");
   expect(read(join(dir, "calls")).trim().split("\n").sort()).toEqual(["builtin", "personal", "team", "work"]);
 }, 15000);
+
+test("a stale click follows the same account, never the old row or a replacement", () => {
+  const { output } = run("toggle");
+  const ids = [...new Set(Array.from(output.matchAll(/ codex switch ([a-f0-9]{64})$/gm), m => m[1]))];
+  const data = JSON.parse(read(store));
+  const accounts = data.providers[provider].accounts;
+  delete accounts.personal;
+  save(store, data);
+  const rejected = run("codex", "switch", ids[1]);
+  expect(rejected.status).not.toBe(0);
+  expect(rejected.output).toContain("switch failed");
+  expect(JSON.parse(read(store))).toEqual(data);
+  expect(run("codex", "switch", ids[3]).output).toContain("CX 3 · 5h 24% · 7d 63%");
+  data.providers[provider].active = "work";
+  accounts.team = credential("different");
+  save(store, data);
+  expect(run("codex", "switch", ids[2]).status).not.toBe(0);
+  expect(run("codex", "switch", "bad;name").status).not.toBe(0);
+  expect(JSON.parse(read(store))).toEqual(data);
+}, 15000);
+
+test("invalid, missing and expired credentials never fetch, and failure stays local", () => {
+  const data = fixture();
+  data.providers[provider].accounts.work.expires = 1;
+  data.providers[provider].accounts.personal.accountId = "";
+  data.providers[provider].accounts.team = credential("bad");
+  save(store, data);
+  save(auth, { [provider]: { type: "oauth", access: "canary-invalid" } });
+  const { output } = run("toggle");
+  expect(output).toContain("CX 1 · invalid login");
+  expect(output).toContain("label=work      expired");
+  expect(output).toContain("label=personal  no account ID");
+  expect(output).toContain("label=team      usage unavailable");
+  expect(read(join(dir, "calls"))).toBe("bad\n");
+  run("toggle");
+  rmSync(auth);
+  expect(run("toggle").output).toContain("CX 1 · not signed in");
+  expect(existsSync(auth)).toBe(false);
+  run("toggle");
+  save(store, { version: 2, providers: { [provider]: { secret: "canary-secret" } } });
+  const unsupported = run("toggle");
+  expect(unsupported.output).toContain("#8 · 7d 3%  │  CX · Pi accounts unavailable");
+  expect(read(join(cache, "codex.json"))).not.toContain("active");
+  expect(read(store)).toContain("canary-secret");
+}, 15000);
+
+test("usage belongs to the actual duration, including a weekly-only plan and a real zero", () => {
+  const primary = (value: unknown) => windows({ rate_limit: { primary_window: value } });
+  expect(primary({ limit_window_seconds: 604800, used_percent: 0, reset_at: 1900000000 }))
+    .toEqual({ week: { used: 0, reset: 1900000000 } });
+  expect(primary({ limit_window_seconds: 18000, remaining_percent: 21 })).toEqual({ five: { used: 79 } });
+  for (const invalid of [undefined, null, -1, 101, "0", false, {}, NaN, Infinity]) {
+    expect(primary({ limit_window_seconds: 18000, used_percent: invalid })).toEqual({ issue: "usage unavailable" });
+  }
+  expect(primary({ limit_window_seconds: 42, used_percent: 23 })).toEqual({ issue: "usage unavailable" });
+  expect(primary({ used_percent: 23 })).toEqual({ issue: "usage unavailable" });
+});
