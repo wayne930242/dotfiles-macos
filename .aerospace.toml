@@ -43,7 +43,7 @@ on-focus-changed = ['exec-and-forget sketchybar --trigger aerospace_workspace_ch
 # Persistent workspaces
 # 1: Terminal (Ghostty)
 # 2-3: general use
-# C: Web Browser (Comet, Chrome)
+# C: Web Browser (ego lite, Comet, Chrome)
 # G: Game/Chill
 # S: Social (Discord, Slack, Telegram)
 # Q: Linear + Slack (Project management)
@@ -94,6 +94,10 @@ run = 'layout tiling'
 [[on-window-detected]]
 if.app-id = 'com.mitchellh.ghostty'
 run = ['layout tiling', 'move-node-to-workspace 1']
+
+[[on-window-detected]]
+if.app-id = 'com.citrolabs.ego.lite'
+run = 'move-node-to-workspace C'
 
 [[on-window-detected]]
 if.app-id = 'ai.perplexity.comet'
@@ -219,7 +223,7 @@ run = 'move-node-to-workspace P'
     alt-3 = 'workspace 3'
 
     # Letter workspaces (meaningful names)
-    alt-c = 'workspace C'  # Chrome/Comet (Web Browser)
+    alt-c = 'workspace C'  # ego lite/Chrome/Comet (Web Browser)
     alt-g = 'workspace G'  # Game/Chill
     alt-s = 'workspace S'  # Social
     alt-q = 'workspace Q'  # Linear + Slack (Project)
