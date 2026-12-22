@@ -14,14 +14,23 @@ if [[ -z "$focused" ]]; then
     focused="$(aerospace list-workspaces --focused)"
 fi
 
+# app_icon APP: sets icon_result to the app's glyph. Apps the font has no glyph for borrow a similar
+# one here, because helpers/icon_map.sh is replaced whole when it is updated from upstream.
+app_icon() {
+    case "$1" in
+        "ego lite") icon_result=":capacities:" ;; # a disc with crescents, like its logo
+        *) __icon_map "$1" ;;
+    esac
+}
+
 # One pass over the windows collects each workspace's app glyphs (sketchybar-app-font) into
 # icons_<workspace>, one "|"-separated glyph per app. Workspace names are letters and digits,
 # and indirect variables work in the system bash 3.2 too, which has no associative arrays.
 while IFS='|' read -r ws app; do
     [[ -n "$ws" && -n "$app" ]] || continue
-    __icon_map "$app"
+    app_icon "$app"
     var="icons_$ws"
-    # shellcheck disable=SC2154 # icon_result is set by __icon_map
+    # shellcheck disable=SC2154 # icon_result is set by app_icon
     printf -v "$var" '%s' "${!var:-}${icon_result}|"
 done < <(aerospace list-windows --all --format '%{workspace}|%{app-name}' | sort -u)
 

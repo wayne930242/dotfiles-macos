@@ -88,5 +88,9 @@ if ! grep -Fq 'icon_map.sh' "$PROJECT_DIR/sketchybar/plugins/aerospace.sh" \
     echo "FAIL: workspace app icons must stay clear of the notch" >&2
     exit 1
 fi
+if ! grep -Eq '"ego lite"\) icon_result=":[a-z_]+:"' "$PROJECT_DIR/sketchybar/plugins/aerospace.sh"; then
+    echo "FAIL: ego lite has no workspace icon" >&2
+    exit 1
+fi
 
 echo "PASS: AeroSpace Straw Boss net contract"
