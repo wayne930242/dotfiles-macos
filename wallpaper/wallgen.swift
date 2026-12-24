@@ -565,7 +565,7 @@ let styles: [String: (Canvas, Facts, Commits, Boss) -> Void] = [
     "terminal": styleTerminal, "panels": stylePanels, "minimal": styleMinimal,
 ]
 
-func render(style: String, size: CGSize, scale: CGFloat, image: NSImage?, facts: Facts, commits: Commits, boss: Boss) -> (png: Data, canvas: Canvas)? {
+func render(style: String, size: CGSize, scale: CGFloat, image: NSImage?, facts: Facts, commits: Commits, boss: Boss) -> (rep: NSBitmapImageRep, canvas: Canvas)? {
     guard let draw = styles[style],
           let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -587,8 +587,16 @@ func render(style: String, size: CGSize, scale: CGFloat, image: NSImage?, facts:
     canvas.clean = cg.makeImage()
     draw(canvas, facts, commits, boss)
     NSGraphicsContext.restoreGraphicsState()
-    guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
-    return (png, canvas)
+    return (rep, canvas)
+}
+
+// The hourly images are kept for a day; as HEIC each takes about a tenth of its PNG size
+func heic(_ rep: NSBitmapImageRep) -> Data? {
+    let data = NSMutableData()
+    guard let image = rep.cgImage,
+          let out = CGImageDestinationCreateWithData(data, "public.heic" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    return CGImageDestinationFinalize(out) ? data as Data : nil
 }
 
 // MARK: - Layout for wallanim (wallpaper/wallanim.swift decodes the same shape)
@@ -687,7 +695,8 @@ case "render":
         size = CGSize(width: p[0], height: p[1])
     }
     let scale = CGFloat(Double(options["scale"] ?? "") ?? Double(NSScreen.main?.backingScaleFactor ?? 2))
-    guard let png = render(style: style, size: size, scale: scale, image: image, facts: facts, commits: commits, boss: boss)?.png else { fail("render failed") }
+    guard let png = render(style: style, size: size, scale: scale, image: image, facts: facts, commits: commits, boss: boss)?
+        .rep.representation(using: .png, properties: [:]) else { fail("render failed") }
     do { try png.write(to: URL(fileURLWithPath: out)) } catch { fail("write \(out): \(error.localizedDescription)") }
 case "apply":
     // A new file name each run: macOS keeps showing a cached image for a path it already set
@@ -700,11 +709,11 @@ case "apply":
     let marks = image == nil ? nil : (try? Data(contentsOf: marksURL)).flatMap { try? JSONDecoder().decode(Marks.self, from: $0) }
     var layout = Layout(stamp: stamp, screens: [])
     for (i, screen) in NSScreen.screens.enumerated() {
-        guard let (png, canvas) = render(style: style, size: screen.frame.size, scale: screen.backingScaleFactor, image: image,
-                                         facts: facts, commits: commits, boss: boss) else { fail("render failed") }
-        let file = dir.appendingPathComponent("screen\(i)-\(stamp).png")
+        guard let (rep, canvas) = render(style: style, size: screen.frame.size, scale: screen.backingScaleFactor, image: image,
+                                         facts: facts, commits: commits, boss: boss), let picture = heic(rep) else { fail("render failed") }
+        let file = dir.appendingPathComponent("screen\(i)-\(stamp).heic")
         do {
-            try png.write(to: file)
+            try picture.write(to: file)
             try NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [
                 .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
             ])
@@ -721,10 +730,11 @@ case "apply":
     // old go; the name's stamp says when it was drawn. Each screen number's newest drawing stays
     // whatever its age: a display detached for days still shows it and finds it on return
     let dayAgo = stamp - 86_400
-    // screen<n>-<stamp>.png, screen<n>-now-<stamp>.png, screen<n>-cursor-<stamp>.png
+    // screen<n>-<stamp>.heic (.png from older builds), screen<n>-now-<stamp>.png, screen<n>-cursor-<stamp>.png
     func parts(_ name: String) -> (screen: Int, drawn: Int, isImage: Bool)? {
-        guard name.hasPrefix("screen"), name.hasSuffix(".png") else { return nil }
-        let fields = name.dropFirst(6).dropLast(4).split(separator: "-")
+        let file = name as NSString
+        guard name.hasPrefix("screen"), ["heic", "png"].contains(file.pathExtension) else { return nil }
+        let fields = file.deletingPathExtension.dropFirst(6).split(separator: "-")
         guard fields.count >= 2, let screen = Int(fields[0]), let drawn = Int(fields[fields.count - 1]) else { return nil }
         return (screen, drawn, fields.count == 2)
     }
